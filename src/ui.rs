@@ -13,6 +13,8 @@ use crate::preferences::{self, DetailColumns, Preferences, StartupView};
 
 mod chart;
 mod resources;
+#[cfg(windows)]
+mod run_task;
 mod service_view;
 mod settings;
 mod theme;
@@ -242,6 +244,8 @@ struct Dashboard {
     filter: String,
     service_view: service_view::ServiceView,
     performance_view: resources::PerformanceView,
+    #[cfg(windows)]
+    run_task: run_task::RunTask,
     preferences: Preferences,
     settings_notice: Option<String>,
     save_preferences: bool,
@@ -267,6 +271,8 @@ impl Dashboard {
     fn show(&mut self, ui: &mut egui::Ui) {
         let search =
             ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
+        #[cfg(windows)]
+        let search = search && !self.run_task.is_open();
         if search && matches!(self.page, Page::Performance | Page::Settings) {
             self.page = Page::Processes;
         }
@@ -286,6 +292,8 @@ impl Dashboard {
             )
             .show(ui, |ui| {
                 self.heading(ui);
+                #[cfg(windows)]
+                self.run_task.status(ui);
                 ui.add_space(10.0);
                 match self.page {
                     Page::Processes | Page::Details => {
@@ -307,6 +315,9 @@ impl Dashboard {
                     Page::Settings => self.settings(ui),
                 }
             });
+
+        #[cfg(windows)]
+        self.run_task.show(ui.ctx());
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -380,6 +391,8 @@ impl Dashboard {
                     self.paused = !self.paused;
                     ui.ctx().request_repaint();
                 }
+                #[cfg(windows)]
+                self.run_task.button(ui);
                 let muted = ui.visuals().weak_text_color();
                 let (status, color) = if self.paused {
                     ("Paused", muted)

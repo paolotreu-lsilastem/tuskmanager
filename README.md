@@ -12,6 +12,8 @@ TuskManager is a Rust desktop task manager for Windows 11. The project aims to c
 
 Press `Ctrl+F` to focus search. Set **Update speed** in the sidebar and use **Pause updates** to inspect a frozen snapshot. Process and service controls are tracked in the [roadmap](ROADMAP.md).
 
+On Windows, choose **Run new task** to start a program. Enter the full `.exe` path or a Windows system tool name such as `notepad`. Use the separate **Arguments** field for options, with quotes around arguments that contain spaces. System tool names resolve in the Windows system directory. The dialog shows the privileges that the task will inherit.
+
 ## Download
 
 Get the Windows 11 x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/paolotreu-lsilastem/tuskmanager/releases). Extract the ZIP and open `tuskmanager.exe`. Versions before 1.0 are published as prereleases.

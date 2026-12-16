@@ -4,6 +4,11 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.2.4 (2026-12-16)
+
+- Add **Run new task** on Windows. Enter a full `.exe` path or a system tool name and supply optional Windows command-line arguments separately.
+- Show the current launch privileges, report errors in the dialog, and display the PID when Windows starts the process. Launching keeps the monitor responsive and uses TuskManager's existing Windows token.
+
 ## 0.2.3 (2026-12-16)
 
 - Add Light, Dark, and Follow system appearance options in Settings. Changes apply immediately and the selected mode is restored on launch.

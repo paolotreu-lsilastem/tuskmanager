@@ -29,7 +29,7 @@ Review the parity inventory against the Windows 11 builds under test. Record any
 | TM-018 | Planned | Interaction and accessibility parity | Verify keyboard navigation, shortcuts, accessible names, screen reader behavior, scaling, high contrast, and a responsive layout. Automate the workflows that Windows accessibility APIs can expose. |
 | TM-019 | Planned | Parity release | Complete an evidence-backed workflow matrix across supported Windows configurations, with standard and elevated behavior. Produce documented, reproducible release artifacts from the matching version tag and a security, dependency, accessibility, and regression review. |
 
-TM-017 covers persisted update speed, startup view, always-on-top, and appearance as of `v0.2.3`. Run-new-task and opt-in replacement integration remain open. Windows contrast themes are tracked under TM-018.
+TM-017 covers persisted update speed, startup view, always-on-top, appearance, and direct executable launch with the current token as of `v0.2.4`. File browsing, an explicit administrator launch choice, and opt-in replacement integration remain open. Windows contrast themes are tracked under TM-018.
 
 ## Performance and usability improvements
 

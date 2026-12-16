@@ -18,6 +18,8 @@ The app uses the caller's Windows token and performs read-only collection. [src/
 
 Any elevation flow requires an explicit user request. Review the design for each privileged action, including the required access mask and the lifecycle of the relevant handle. Keep application state and untrusted process metadata out of privileged command construction.
 
+[src/task_launch.rs](../src/task_launch.rs) accepts full Windows executable paths and resolves bare system tool names with `GetSystemDirectoryW`. `CreateProcessW` receives the executable as a separate application name, a bounded UTF-16 command line, and the executable's directory as the working directory. Arguments are passed verbatim after the quoted executable. Windows applies the current process token, and the call disables handle inheritance. Input stays in the dialog for edits after an error and is discarded on cancel or successful creation. A short-lived worker performs the launch and returns the PID or error to the dialog. [CreateProcessW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw), [GetSystemDirectoryW](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemdirectoryw)
+
 ## Preferences
 
 [src/preferences.rs](../src/preferences.rs) stores only UI preferences in a bounded JSON file. Windows uses `%LOCALAPPDATA%\TuskManager\settings.json`. Linux uses `$XDG_CONFIG_HOME/tuskmanager/settings.json` or `$HOME/.config/tuskmanager/settings.json`. An absolute `TUSKMANAGER_CONFIG_DIR` overrides the per-user configuration directory for an isolated profile.

@@ -186,6 +186,60 @@ function Test-ResizedLayout($Root, [IntPtr] $Window) {
     Write-Output "Windows layout passed at $dpi DPI."
 }
 
+function Test-RunNewTask($Root, [string] $Profile) {
+    $script = Join-Path $Profile 'launch fixture.ps1'
+    $marker = Join-Path $Profile 'launch result.txt'
+    $sample = 'spaces & %TEMP% stay literal'
+    @'
+param([string] $Marker, [string] $Sample)
+$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+$admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$temporary = "$Marker.tmp"
+[IO.File]::WriteAllLines($temporary, @([string] $PID, [string] $admin, $Sample))
+[IO.File]::Move($temporary, $Marker)
+'@ | Set-Content -LiteralPath $script -Encoding Ascii
+
+    $edit = [System.Windows.Automation.ControlType]::Edit
+    $valuePattern = [System.Windows.Automation.ValuePattern]::Pattern
+    Activate-Control $Root 'Run new task'
+    $executable = Wait-Element $Root 'Executable' $edit
+    $executable.GetCurrentPattern($valuePattern).SetValue((Join-Path $Profile 'missing.exe'))
+    Activate-Control $Root 'Run'
+    $null = Wait-Element $Root 'Windows could not find the executable.'
+    Activate-Control $Root 'Cancel'
+    Activate-Control $Root 'Run new task'
+
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($admin) {
+        $null = Wait-Element $Root 'This task will run with administrator privileges.'
+    } else {
+        $null = Wait-Element $Root 'This task will run with your current Windows user privileges.'
+    }
+
+    $executable = Wait-Element $Root 'Executable' $edit
+    $program = $executable.GetCurrentPattern($valuePattern)
+    if ($program.Current.Value -ne '') { throw 'Cancel did not clear the launch dialog.' }
+    $program.SetValue((Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'))
+    $arguments = Wait-Element $Root 'Arguments (optional)' $edit
+    $arguments.GetCurrentPattern($valuePattern).SetValue(
+        "-NoProfile -NonInteractive -WindowStyle Hidden -File `"$script`" `"$marker`" `"$sample`"")
+    Activate-Control $Root 'Run'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (Test-Path -LiteralPath $marker) -and $timer.ElapsedMilliseconds -lt 10000) {
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not (Test-Path -LiteralPath $marker)) { throw 'The launched task did not write its result.' }
+    $result = [IO.File]::ReadAllLines($marker)
+    if ($result.Count -ne 3 -or $result[0] -notmatch '^[1-9][0-9]*$' -or
+        $result[1] -cne [string] $admin -or $result[2] -cne $sample) {
+        throw 'The launched task received unexpected privileges or arguments.'
+    }
+    $null = Wait-Element $Root "Started task with PID $($result[0])."
+    Activate-Control $Root 'Dismiss'
+    Write-Output 'Run new task passed: missing file, cancel, quoted arguments, matching privilege level, and PID.'
+}
+
 $path = (Resolve-Path -LiteralPath $Executable).ProviderPath
 $previousConfig = [Environment]::GetEnvironmentVariable('TUSKMANAGER_CONFIG_DIR', 'Process')
 $configPath = Join-Path ([IO.Path]::GetTempPath()) "tuskmanager-smoke-$([guid]::NewGuid().ToString('N'))"
@@ -210,6 +264,7 @@ try {
         $null = Wait-Element $root 'Paused'
         Activate-Control $root 'Resume updates'
         $null = Wait-Element $root 'Live'
+        Test-RunNewTask $root $configPath
         Activate-Control $root 'Performance'
         $null = Wait-Element $root 'Last 60 seconds'
         Activate-Control $root 'Storage'
@@ -303,7 +358,7 @@ try {
         throw 'Starting with invalid preferences rewrote the original settings file.'
     }
 
-    Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, storage and network, update speed, details, services, appearance, persisted preferences, window level, restored defaults, and invalid settings recovery.'
+    Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, task launch, storage and network, update speed, details, services, appearance, persisted preferences, window level, restored defaults, and invalid settings recovery.'
 }
 finally {
     [Environment]::SetEnvironmentVariable('TUSKMANAGER_CONFIG_DIR', $previousConfig, 'Process')

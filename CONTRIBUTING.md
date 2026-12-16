@@ -35,6 +35,8 @@ The test starts its own instances with an isolated temporary settings directory.
 
 If PowerShell treats the WSL checkout's share path as remote under `RemoteSigned`, use a Windows-local checkout or a Windows-local copy of the reviewed test script. [PowerShell execution policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies)
 
+The launch test starts an isolated Windows PowerShell fixture from **Run new task**. It checks a missing executable, cancellation, exact argument passing, the child's administrator status, and the reported PID. The fixture writes its result inside the temporary test directory and exits.
+
 ## Test changes
 
 - Use deterministic fixtures for sorting, filtering, bounded metric history, and other view behavior. Keep fixtures synthetic.

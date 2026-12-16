@@ -4,6 +4,8 @@ mod devices;
 mod monitor;
 mod preferences;
 mod services;
+#[cfg(windows)]
+mod task_launch;
 mod ui;
 
 fn main() -> eframe::Result {
