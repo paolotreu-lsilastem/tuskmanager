@@ -59,6 +59,6 @@ Every completed development cycle advances the package version in its commit. Us
 2. Record user-facing changes under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). Include the manifest, lockfile, and any changelog updates in the cycle commit.
 3. Group related cycles into a coherent milestone when it makes sense. For the milestone commit, move the accumulated changelog entries into a dated section matching its package version. Check that the tag name is available, create the local `vX.Y.Z` tag for that commit, and verify that it resolves to `HEAD`. The inaugural standalone milestone is `v0.1.0`.
 
-Keep milestone tags local until the owner authorizes publication. Push the milestone commit to `main` first, then push the matching tag by name. For example, publish an approved `v0.1.1` with `git push origin refs/tags/v0.1.1` after its commit reaches `main`.
+Keep milestone tags local until the owner authorizes publication. Push the milestone commit to `main` first, then run `git push origin refs/tags/vX.Y.Z` with the approved version.
 
 A newly pushed `vX.Y.Z` tag starts the release workflow. The tagged commit must be in `main` and its Cargo package version must match the tag. The workflow runs the Windows and Linux checks and audit again, then publishes the Windows x64 ZIP and SHA-256 checksum with generated release notes. The workflow marks `0.x.y` releases as prereleases. Use a new version and tag to publish a correction. [Windows release runs](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/release.yml)

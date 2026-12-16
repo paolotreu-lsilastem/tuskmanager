@@ -2,7 +2,7 @@
 
 ## Current milestone
 
-`v0.1.1` adds the Windows release pipeline for the read-only monitor introduced in `v0.1.0`. Start with [AGENTS.md](AGENTS.md), then pick up the recorded work in [ROADMAP.md](ROADMAP.md). Use Italian in conversations with the owner and English in repository files and commits.
+`v0.1.2` corrects annotated tag resolution in the Windows release pipeline added in `v0.1.1`. Start with [AGENTS.md](AGENTS.md), then pick up the recorded work in [ROADMAP.md](ROADMAP.md). Use Italian in conversations with the owner and English in repository files and commits.
 
 - [src/main.rs](src/main.rs) starts the native window and uses the caller's Windows token.
 - [src/monitor.rs](src/monitor.rs) samples CPU, RAM, and processes on a worker, publishes the newest snapshot, and keeps up to 60 seconds of readings.
@@ -19,6 +19,8 @@
 - For `v0.1.1`, `actionlint .github/workflows/ci.yml .github/workflows/release.yml` passed with actionlint 1.7.12. A local shell test with a mock GitHub CLI verified that the publish step passes both assets, marks `0.x.y` releases as prereleases, and stops on a checksum mismatch or moved tag. Hosted outcomes are recorded in [CI](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/ci.yml) and [Windows release runs](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/release.yml).
 - WSL2 passed `cargo +1.95.0 fmt --all -- --check`, `cargo +1.95.0 clippy --locked --all-targets -- -D warnings`, and `cargo +1.95.0 test --locked` (4 tests) for `v0.1.1`.
 - Windows 11 x64 with native MSVC Rust 1.99.0 passed `cargo build --locked --release` and `cargo test --locked` (4 tests) for `v0.1.1`. The packaging script produced the expected ZIP and checksum, and `sha256sum --check` verified the archive. The extracted Windows x64 GUI executable passed the standard-token Windows UI Automation smoke test.
+- The first `v0.1.1` tag run was superseded after a read-only API check returned HTTP 422 for `commits/tags/v0.1.1`. `gh api repos/paolotreu-lsilastem/tuskmanager/commits/refs/tags/v0.1.1 --jq .sha` resolved the annotated tag to the expected commit. The publishing step now uses the full `GITHUB_REF`, and the pushed `v0.1.1` tag retains its original commit. [Original tag run](https://github.com/paolotreu-lsilastem/tuskmanager/actions/runs/49763840038)
+- For `v0.1.2`, actionlint, WSL Rust 1.95 formatting, Clippy, and all four tests passed. Native MSVC Rust 1.99 passed the release build and four tests. The extracted ZIP executable passed the Windows UI Automation smoke test, and `sha256sum --check` passed. The mock publish step verified that the API received the full ref and that the release command retained the prerelease flag.
 - The elevated desktop case remains part of `TM-002`.
 
 ## Resume from here

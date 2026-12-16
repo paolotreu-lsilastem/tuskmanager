@@ -4,6 +4,10 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.1.2 (2026-12-16)
+
+- Resolve the full Git tag reference when verifying the commit before publishing a GitHub Release from an annotated tag.
+
 ## 0.1.1 (2026-12-16)
 
 - Build portable Windows x64 ZIP packages with SHA-256 checksums in CI and publish them to GitHub Releases from new version tags after the checks pass.

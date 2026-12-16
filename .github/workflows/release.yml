@@ -35,7 +35,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           archive="tuskmanager-$version-windows-x64.zip"
           sha256sum --check -- "$archive.sha256"
-          tag_commit=$(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          tag_commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF" --jq .sha)
           if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
             echo "Release tag no longer points to the verified commit." >&2
             exit 1
