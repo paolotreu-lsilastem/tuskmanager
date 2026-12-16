@@ -1,14 +1,25 @@
-use super::{Dashboard, MUTED, Page, card, egui};
-use crate::preferences::{Preferences, StartupView};
+use super::{Dashboard, Page, card, egui, theme};
+use crate::preferences::{AppTheme, Preferences, StartupView};
 
 impl Dashboard {
     pub(super) fn settings(&mut self, ui: &mut egui::Ui) {
+        let previous_theme = self.preferences.theme;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            card().show(ui, |ui| {
+            card(ui).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.heading("Appearance");
+                ui.horizontal_wrapped(|ui| {
+                    for theme in AppTheme::ALL {
+                        ui.radio_value(&mut self.preferences.theme, theme, theme.label());
+                    }
+                });
+            });
+
+            card(ui).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.heading("Window");
                 ui.checkbox(&mut self.preferences.always_on_top, "Always on top");
-                ui.colored_label(MUTED, "Startup view");
+                ui.weak("Startup view");
                 ui.horizontal_wrapped(|ui| {
                     for view in StartupView::ALL {
                         let label = format!("Start in {}", Page::from(view).title());
@@ -17,7 +28,7 @@ impl Dashboard {
                 });
             });
 
-            card().show(ui, |ui| {
+            card(ui).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.heading("Details columns");
                 let columns = &mut self.preferences.detail_columns;
@@ -33,9 +44,12 @@ impl Dashboard {
                     self.save_preferences = true;
                 }
                 if let Some(notice) = &self.settings_notice {
-                    ui.colored_label(MUTED, notice);
+                    ui.weak(notice);
                 }
             });
         });
+        if self.preferences.theme != previous_theme {
+            theme::apply(ui.ctx(), self.preferences.theme);
+        }
     }
 }

@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use egui_extras::{Column, TableBuilder};
 
-use super::{CPU, MEMORY, MUTED, bytes_label, card, chart::Plot, egui, percent_label};
+use super::{bytes_label, card, chart::Plot, egui, percent_label, theme::metric_colors};
 use crate::devices::{DeviceKey, DeviceKind};
 use crate::monitor::{DeviceFrame, Reading, Snapshot};
 
@@ -38,7 +38,7 @@ impl PerformanceView {
                 ui.selectable_value(&mut self.section, section, section.title());
             }
         });
-        ui.colored_label(MUTED, "Last 60 seconds");
+        ui.weak("Last 60 seconds");
         let Some(snapshot) = snapshot else {
             ui.label("Waiting for a performance sample.");
             return;
@@ -73,9 +73,10 @@ impl PerformanceView {
                 bytes_label(latest.memory_total)
             )
         });
+        let (cpu, memory_color) = metric_colors(ui.visuals());
         let mut chart =
             |title: &str, accent, reading: fn(&Reading) -> Option<f32>, detail: Option<&str>| {
-                card().show(ui, |ui| {
+                card(ui).show(ui, |ui| {
                     ui.strong(title);
                     ui.label(
                         egui::RichText::new(percent_label(reading(latest)))
@@ -84,7 +85,7 @@ impl PerformanceView {
                             .color(accent),
                     );
                     if let Some(detail) = detail {
-                        ui.colored_label(MUTED, detail);
+                        ui.weak(detail);
                     }
                     Plot::new(ui, ["100%", "50%", "0%"], latest.time, 100.0).series(
                         snapshot
@@ -96,10 +97,10 @@ impl PerformanceView {
                     );
                 });
             };
-        chart("CPU usage", CPU, |sample| sample.cpu, None);
+        chart("CPU usage", cpu, |sample| sample.cpu, None);
         chart(
             "Memory usage",
-            MEMORY,
+            memory_color,
             Reading::memory_percent,
             memory.as_deref(),
         );
@@ -108,7 +109,7 @@ impl PerformanceView {
 }
 
 fn logical_cpus(ui: &mut egui::Ui, readings: &[Option<f32>]) {
-    card().show(ui, |ui| {
+    card(ui).show(ui, |ui| {
         ui.heading("Logical processors");
         if readings.is_empty() {
             ui.label("Processor data is unavailable.");
@@ -157,7 +158,7 @@ fn devices(
         .copied()
         .find(|row| selection.as_ref() == Some(&row.key));
     let Some(device) = selected.or_else(|| rows.first().copied()) else {
-        card().show(ui, |ui| {
+        card(ui).show(ui, |ui| {
             ui.heading(title);
             ui.label("Device data is unavailable.");
         });
@@ -167,14 +168,15 @@ fn devices(
         *selection = Some(device.key.clone());
     }
 
-    card().show(ui, |ui| {
+    card(ui).show(ui, |ui| {
+        let (incoming, outgoing) = metric_colors(ui.visuals());
         ui.heading(title);
         ui.add(egui::Label::new(egui::RichText::new(&device.name).strong()).truncate())
             .on_hover_text(&device.name);
         ui.horizontal(|ui| {
-            ui.colored_label(CPU, format!("{first} {}", rate_label(device.incoming)));
+            ui.colored_label(incoming, format!("{first} {}", rate_label(device.incoming)));
             ui.colored_label(
-                MEMORY,
+                outgoing,
                 format!("{second} {} (dashed)", rate_label(device.outgoing)),
             );
         });
@@ -189,7 +191,7 @@ fn devices(
             .flatten()
             .max();
         if peak.is_none() {
-            ui.colored_label(MUTED, "Waiting for throughput samples.");
+            ui.weak("Waiting for throughput samples.");
         }
         let ceiling = peak
             .unwrap_or_default()
@@ -206,7 +208,7 @@ fn devices(
                     row.and_then(|row| row.incoming).map(|rate| rate as f64),
                 )
             }),
-            CPU,
+            incoming,
             false,
         );
         plot.series(
@@ -216,7 +218,7 @@ fn devices(
                     row.and_then(|row| row.outgoing).map(|rate| rate as f64),
                 )
             }),
-            MEMORY,
+            outgoing,
             true,
         );
 

@@ -78,6 +78,18 @@ function Assert-Topmost([IntPtr] $Window, [bool] $Expected) {
     throw "The window topmost state did not become $Expected."
 }
 
+function Assert-Appearance($Root, [string] $Name, [switch] $Select) {
+    $radio = Wait-Element $Root $Name ([System.Windows.Automation.ControlType]::RadioButton)
+    $choice = $radio.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    if ($Select) { $choice.Select() }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($choice.Current.IsSelected) { return }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.ElapsedMilliseconds -lt 5000)
+    throw "The appearance '$Name' was not selected."
+}
+
 function Invoke-SmokeSession([string] $Path, [scriptblock] $Scenario) {
     $app = Start-Process -FilePath $Path -PassThru -NoNewWindow
     try {
@@ -228,6 +240,9 @@ try {
         $null = Wait-Element $root 'State'
 
         Activate-Control $root 'Settings'
+        Assert-Appearance $root 'Follow system'
+        Assert-Appearance $root 'Light' -Select
+        Assert-Appearance $root 'Dark' -Select
         Activate-Control $root 'Start in Details'
         Activate-Control $root 'Show Memory column' ([System.Windows.Automation.ControlType]::CheckBox)
         Activate-Control $root 'Always on top' ([System.Windows.Automation.ControlType]::CheckBox)
@@ -256,7 +271,9 @@ try {
         $value.SetValue([string] $app.Id)
         $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
         Activate-Control $root 'Settings'
+        Assert-Appearance $root 'Dark'
         Activate-Control $root 'Restore defaults'
+        Assert-Appearance $root 'Follow system'
         Assert-Topmost $window $false
     }
 
@@ -271,6 +288,8 @@ try {
         Assert-Topmost $window $false
         Activate-Control $root 'Details'
         $null = Wait-Element $root 'Memory'
+        Activate-Control $root 'Settings'
+        Assert-Appearance $root 'Follow system'
     }
 
     $settingsFile = Join-Path $configPath 'settings.json'
@@ -284,7 +303,7 @@ try {
         throw 'Starting with invalid preferences rewrote the original settings file.'
     }
 
-    Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, storage and network, update speed, details, services, persisted preferences, window level, restored defaults, and invalid settings recovery.'
+    Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, storage and network, update speed, details, services, appearance, persisted preferences, window level, restored defaults, and invalid settings recovery.'
 }
 finally {
     [Environment]::SetEnvironmentVariable('TUSKMANAGER_CONFIG_DIR', $previousConfig, 'Process')

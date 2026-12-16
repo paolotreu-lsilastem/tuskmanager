@@ -1,6 +1,6 @@
 use egui_extras::{Column, TableBuilder};
 
-use super::{MUTED, card, egui, search_field};
+use super::{card, egui, search_field};
 use crate::monitor::{Snapshot, sanitize_label};
 
 #[derive(Default)]
@@ -15,7 +15,7 @@ impl ServiceView {
         snapshot: Option<&Snapshot>,
         focus: bool,
     ) -> Option<u32> {
-        card()
+        card(ui)
             .show(ui, |ui| {
                 let Some(snapshot) = snapshot else {
                     ui.label("Waiting for service data…");
@@ -49,10 +49,11 @@ impl ServiceView {
                             || row.state.label().to_lowercase().contains(&filter)
                     })
                     .collect();
-                ui.colored_label(
-                    MUTED,
-                    format!("{} of {} visible services", matches.len(), rows.len()),
-                );
+                ui.weak(format!(
+                    "{} of {} visible services",
+                    matches.len(),
+                    rows.len()
+                ));
                 if matches.is_empty() {
                     ui.label("No matching services.");
                     return None;

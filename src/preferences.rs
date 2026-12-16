@@ -28,6 +28,27 @@ impl StartupView {
     ];
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppTheme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl AppTheme {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "Follow system",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct DetailColumns {
@@ -53,6 +74,7 @@ impl Default for DetailColumns {
 pub struct Preferences {
     pub update_speed: UpdateSpeed,
     pub startup_view: StartupView,
+    pub theme: AppTheme,
     pub always_on_top: bool,
     pub detail_columns: DetailColumns,
 }
@@ -143,6 +165,7 @@ mod tests {
         let customized = Preferences {
             update_speed: UpdateSpeed::Low,
             startup_view: StartupView::Details,
+            theme: AppTheme::Dark,
             always_on_top: true,
             detail_columns: DetailColumns {
                 memory: false,
@@ -165,6 +188,7 @@ mod tests {
         assert!(!loaded.detail_columns.started);
         assert!(loaded.detail_columns.memory);
         assert_eq!(loaded.update_speed, UpdateSpeed::Normal);
+        assert_eq!(loaded.theme, AppTheme::System);
 
         fs::write(&path, br#"{"update_speed":"unknown"}"#).unwrap();
         assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);

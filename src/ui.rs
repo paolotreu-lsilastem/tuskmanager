@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, RichText, Stroke};
+use eframe::egui::{self, Color32, RichText};
 use egui_extras::{Column, TableBuilder};
 
 use crate::monitor::{Monitor, Process, Reading, Snapshot, UpdateSpeed};
@@ -15,14 +15,9 @@ mod chart;
 mod resources;
 mod service_view;
 mod settings;
+mod theme;
 
-const CANVAS: Color32 = Color32::from_rgb(240, 244, 249);
-const INK: Color32 = Color32::from_rgb(21, 37, 55);
-const MUTED: Color32 = Color32::from_rgb(80, 99, 121);
-const OUTLINE: Color32 = Color32::from_rgb(217, 226, 236);
 const NAV: Color32 = Color32::from_rgb(18, 30, 48);
-const CPU: Color32 = Color32::from_rgb(0, 112, 99);
-const MEMORY: Color32 = Color32::from_rgb(45, 80, 178);
 
 pub struct App {
     monitor: Monitor,
@@ -32,7 +27,7 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context) -> std::io::Result<Self> {
-        configure_style(ctx);
+        theme::configure(ctx);
         let settings_path = preferences::settings_path();
         let mut dashboard = Dashboard::default();
         match settings_path.as_deref() {
@@ -49,6 +44,7 @@ impl App {
             },
             Err(error) => dashboard.settings_notice = Some(error.to_string()),
         }
+        theme::apply(ctx, dashboard.preferences.theme);
         if dashboard.preferences.always_on_top {
             set_window_level(ctx, true);
         }
@@ -102,25 +98,6 @@ fn set_window_level(ctx: &egui::Context, always_on_top: bool) {
         egui::WindowLevel::Normal
     };
     ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
-}
-
-fn configure_style(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Light);
-    let mut visuals = egui::Visuals::light();
-    visuals.panel_fill = CANVAS;
-    visuals.override_text_color = Some(INK);
-    visuals.extreme_bg_color = Color32::WHITE;
-    visuals.selection.bg_fill = Color32::from_rgb(192, 220, 247);
-    visuals.selection.stroke.color = INK;
-    visuals.widgets.noninteractive.bg_stroke.color = OUTLINE;
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(228, 235, 244);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(214, 226, 241);
-    ctx.set_visuals(visuals);
-    ctx.global_style_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        style.spacing.interact_size.y = 28.0;
-        style.spacing.button_padding = egui::vec2(10.0, 4.0);
-    });
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -302,7 +279,11 @@ impl Dashboard {
             .show(ui, |ui| self.navigation(ui));
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(CANVAS).inner_margin(20))
+            .frame(
+                egui::Frame::new()
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(20),
+            )
             .show(ui, |ui| {
                 self.heading(ui);
                 ui.add_space(10.0);
@@ -329,12 +310,14 @@ impl Dashboard {
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
-        ui.visuals_mut().override_text_color = Some(Color32::from_rgb(229, 239, 251));
-        ui.visuals_mut().widgets.inactive.bg_fill = Color32::from_rgb(31, 47, 69);
-        ui.visuals_mut().widgets.hovered.bg_fill = Color32::from_rgb(41, 63, 91);
-        ui.visuals_mut().widgets.active.bg_fill = Color32::from_rgb(41, 63, 91);
-        ui.visuals_mut().selection.bg_fill = Color32::from_rgb(49, 75, 107);
-        ui.visuals_mut().selection.stroke.color = Color32::WHITE;
+        let visuals = ui.visuals_mut();
+        *visuals = egui::Visuals::dark();
+        visuals.override_text_color = Some(Color32::from_rgb(229, 239, 251));
+        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(31, 47, 69);
+        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(41, 63, 91);
+        visuals.widgets.active.weak_bg_fill = visuals.widgets.hovered.weak_bg_fill;
+        visuals.selection.bg_fill = Color32::from_rgb(49, 75, 107);
+        visuals.selection.stroke.color = Color32::WHITE;
         ui.add_space(8.0);
         ui.label(
             RichText::new("TuskManager")
@@ -397,17 +380,18 @@ impl Dashboard {
                     self.paused = !self.paused;
                     ui.ctx().request_repaint();
                 }
+                let muted = ui.visuals().weak_text_color();
                 let (status, color) = if self.paused {
-                    ("Paused", MUTED)
+                    ("Paused", muted)
                 } else if let Some(reading) = self.reading() {
                     if reading.time.elapsed() < Duration::from_secs(5) {
                         ui.ctx().request_repaint_after(Duration::from_secs(5));
-                        ("Live", CPU)
+                        ("Live", theme::metric_colors(ui.visuals()).0)
                     } else {
-                        ("Delayed", MUTED)
+                        ("Delayed", muted)
                     }
                 } else {
-                    ("Sampling…", MUTED)
+                    ("Sampling…", muted)
                 };
                 ui.label(RichText::new(status).color(color).strong());
             });
@@ -424,7 +408,7 @@ impl Dashboard {
             ui.add_space(10.0);
         }
 
-        card().show(ui, |ui| {
+        card(ui).show(ui, |ui| {
             if search_field(
                 ui,
                 "Search processes",
@@ -440,6 +424,8 @@ impl Dashboard {
 
     fn process_metrics(&self, ui: &mut egui::Ui) {
         let reading = self.reading();
+        let (cpu, memory) = theme::metric_colors(ui.visuals());
+        let text = ui.visuals().text_color();
         let process_count = self
             .snapshot
             .as_ref()
@@ -449,19 +435,19 @@ impl Dashboard {
                 &mut columns[0],
                 "CPU usage",
                 percent_label(reading.and_then(|sample| sample.cpu)),
-                CPU,
+                cpu,
             );
             metric(
                 &mut columns[1],
                 "Memory usage",
                 percent_label(reading.and_then(Reading::memory_percent)),
-                MEMORY,
+                memory,
             );
             metric(
                 &mut columns[2],
                 "Running processes",
                 process_count.map_or_else(|| "—".into(), |count| count.to_string()),
-                INK,
+                text,
             );
         });
     }
@@ -602,7 +588,7 @@ fn search_field(
             .add(
                 egui::TextEdit::singleline(value)
                     .hint_text(hint)
-                    .background_color(CANVAS)
+                    .background_color(ui.visuals().extreme_bg_color)
                     .desired_width(250.0)
                     .min_size(egui::vec2(0.0, 24.0)),
             )
@@ -629,18 +615,23 @@ fn age_label(age: Option<u64>) -> String {
     }
 }
 
-fn card() -> egui::Frame {
+fn card(ui: &egui::Ui) -> egui::Frame {
+    let visuals = ui.visuals();
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0, OUTLINE))
+        .fill(visuals.window_fill)
+        .stroke(visuals.widgets.noninteractive.bg_stroke)
         .corner_radius(10)
         .inner_margin(12)
 }
 
 fn metric(ui: &mut egui::Ui, label: &str, value: String, accent: Color32) {
-    card().show(ui, |ui| {
+    card(ui).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.label(RichText::new(label).color(MUTED).strong());
+        ui.label(
+            RichText::new(label)
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
         ui.label(RichText::new(value).color(accent).size(27.0).strong());
     });
 }
@@ -777,6 +768,54 @@ mod tests {
             .click();
         harness.run();
         assert_eq!(harness.state().preferences.update_speed.millis(), 2000);
+    }
+
+    #[test]
+    fn appearance_controls_repaint_and_follow_system_changes() {
+        use crate::preferences::AppTheme;
+        use egui::{Shape, Theme};
+
+        let mut harness = Harness::builder()
+            .with_size([960.0, 680.0])
+            .with_context_setup(theme::configure)
+            .build_ui_state(|ui, dashboard| dashboard.show(ui), Dashboard::default());
+        theme::apply(&harness.ctx, AppTheme::System);
+        harness.run();
+        let assert_theme =
+            |harness: &Harness<'_, Dashboard>, expected| {
+                assert_eq!(harness.ctx.theme(), expected);
+                let canvas = harness.ctx.style_of(expected).visuals.panel_fill;
+                assert!(harness.output().shapes.iter().any(
+                    |clipped| matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == canvas)
+                ));
+            };
+
+        assert_theme(&harness, Theme::Light);
+        harness.input_mut().system_theme = Some(Theme::Dark);
+        harness.run();
+        assert_theme(&harness, Theme::Dark);
+
+        harness.get_by_label("Settings").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Light")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().preferences.theme, AppTheme::Light);
+        assert_theme(&harness, Theme::Light);
+
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Dark")
+            .click();
+        harness.input_mut().system_theme = Some(Theme::Light);
+        harness.run();
+        assert_eq!(harness.state().preferences.theme, AppTheme::Dark);
+        assert_theme(&harness, Theme::Dark);
+
+        harness.get_by_label("Restore defaults").click();
+        harness.run();
+        assert_eq!(harness.state().preferences.theme, AppTheme::System);
+        assert_theme(&harness, Theme::Light);
     }
 
     #[test]

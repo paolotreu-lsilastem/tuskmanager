@@ -4,6 +4,11 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.2.3 (2026-12-16)
+
+- Add Light, Dark, and Follow system appearance options in Settings. Changes apply immediately and the selected mode is restored on launch.
+- Use theme-aware colors for tables, search fields, metrics, and charts. Existing settings without a theme use Follow system, which falls back to Light if the platform provides no preference.
+
 ## 0.2.2 (2026-12-16)
 
 - Add persistent per-user preferences for the update speed, startup view, and always-on-top window mode.

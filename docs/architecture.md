@@ -24,6 +24,8 @@ Any elevation flow requires an explicit user request. Review the design for each
 
 The app loads preferences once on launch and saves when a user changes a preference or restores defaults. A missing file starts with defaults. Invalid files also load defaults and leave the original file in place until the user saves a preference. Writes synchronize a temporary file in the same directory and then replace the previous file atomically. Concurrent saves each produce a complete file and the last successful save takes effect on the next launch. [Atomic file replacement](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist)
 
+[src/ui/theme.rs](../src/ui/theme.rs) configures egui's two palettes. Surfaces, chart labels, and metric accents use the active palette. Follow system is the default and uses the platform theme events received by egui, with a light fallback. The selected mode is saved with the other preferences.
+
 ## Release evolution
 
 Add resource collectors behind the same view data boundary as the existing sampler where the lifecycle and data ownership match. Retain the ability to exercise individual views with synthetic snapshots. Increase complexity only where Windows feature parity or measured cost justifies it.

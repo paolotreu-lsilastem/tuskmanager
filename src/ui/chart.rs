@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::{CANVAS, MUTED, OUTLINE, egui};
+use super::egui;
 use crate::monitor::HISTORY_WINDOW;
 use egui::{Color32, Painter, Pos2, Rect, RichText, Shape, Stroke};
 
@@ -13,12 +13,16 @@ pub(super) struct Plot {
 
 impl Plot {
     pub(super) fn new(ui: &mut egui::Ui, axis: [&str; 3], latest: Instant, ceiling: f64) -> Self {
+        let visuals = ui.visuals();
+        let muted = visuals.weak_text_color();
+        let plot_fill = visuals.panel_fill;
+        let grid = visuals.widgets.noninteractive.bg_stroke;
         let font = egui::FontId::proportional(11.0);
         let label_width = ui.fonts_mut(|fonts| {
             axis.iter()
                 .map(|&label| {
                     fonts
-                        .layout_no_wrap(label.to_owned(), font.clone(), MUTED)
+                        .layout_no_wrap(label.to_owned(), font.clone(), muted)
                         .size()
                         .x
                 })
@@ -33,13 +37,13 @@ impl Plot {
         bounds.min.x += gutter;
         bounds.min.y += 7.0;
         bounds.max.y -= 7.0;
-        painter.rect_filled(bounds, 4, CANVAS);
+        painter.rect_filled(bounds, 4, plot_fill);
         for step in 0..=4 {
             let fraction = step as f32 * 0.25;
             let y = egui::lerp(bounds.y_range(), fraction);
             let x = egui::lerp(bounds.x_range(), fraction);
-            painter.hline(bounds.x_range(), y, Stroke::new(1.0, OUTLINE));
-            painter.vline(x, bounds.y_range(), Stroke::new(1.0, OUTLINE));
+            painter.hline(bounds.x_range(), y, grid);
+            painter.vline(x, bounds.y_range(), grid);
         }
         for (index, label) in axis.into_iter().enumerate() {
             let y = egui::lerp(bounds.y_range(), index as f32 * 0.5);
@@ -48,14 +52,14 @@ impl Plot {
                 egui::Align2::RIGHT_CENTER,
                 label,
                 font.clone(),
-                MUTED,
+                muted,
             );
         }
         ui.horizontal(|ui| {
             ui.add_space(gutter);
-            ui.label(RichText::new("60 s ago").small().color(MUTED));
+            ui.label(RichText::new("60 s ago").small().weak());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new("Latest sample").small().color(MUTED));
+                ui.label(RichText::new("Latest sample").small().weak());
             });
         });
         Self {
