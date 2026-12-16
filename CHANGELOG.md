@@ -4,6 +4,12 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.2.1 (2026-12-16)
+
+- Add selectable 60-second read/write and receive/send charts for individual volumes and interfaces. Keep the two rates on a common scale and show gaps when samples are unavailable.
+- Split Performance into Overview, Storage, and Network sections and keep device selection stable as rows update.
+- Add High, Normal, and Low update speeds. Pause continues to freeze the displayed snapshot and charts.
+
 ## 0.2.0 (2026-12-16)
 
 - Add Details with parent PIDs, process age, and exact `pid:` searches.

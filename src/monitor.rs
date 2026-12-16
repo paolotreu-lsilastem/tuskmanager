@@ -1,17 +1,46 @@
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use sysinfo::{MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System};
 
-use crate::devices::{DeviceCollector, DeviceReading};
+use crate::devices::{DeviceCollector, DeviceKey, DeviceReading};
 use crate::services::{self, Service};
 
-const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const SERVICE_INTERVAL: Duration = Duration::from_secs(5);
 pub const HISTORY_WINDOW: Duration = Duration::from_secs(60);
+const MAX_HISTORY_FRAMES: usize = 121; // Inclusive endpoints at 500 ms.
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum UpdateSpeed {
+    High,
+    #[default]
+    Normal,
+    Low,
+}
+
+impl UpdateSpeed {
+    pub const ALL: [Self; 3] = [Self::High, Self::Normal, Self::Low];
+
+    pub const fn millis(self) -> u64 {
+        match self {
+            Self::High => 500,
+            Self::Normal => 1000,
+            Self::Low => 2000,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::High => "High (0.5 s)",
+            Self::Normal => "Normal (1 s)",
+            Self::Low => "Low (2 s)",
+        }
+    }
+}
 
 pub struct Process {
     pub pid: u32,
@@ -43,12 +72,40 @@ pub struct Snapshot {
     pub processes: Vec<Process>,
     pub history: VecDeque<Reading>,
     pub logical_cpu_usage: Vec<Option<f32>>,
-    pub devices: Vec<DeviceReading>,
+    pub device_history: VecDeque<DeviceFrame>,
     pub services: Arc<io::Result<Vec<Service>>>,
+}
+
+#[derive(Clone)]
+pub struct DeviceFrame {
+    pub time: Instant,
+    pub devices: Arc<[DeviceReading]>,
+}
+
+impl DeviceFrame {
+    pub(crate) fn reading(&self, key: &DeviceKey) -> Option<&DeviceReading> {
+        self.devices.iter().find(|device| &device.key == key)
+    }
+}
+
+fn push_sample<T>(
+    history: &mut VecDeque<T>,
+    now: Instant,
+    sample: T,
+    time_of: impl Fn(&T) -> Instant,
+) {
+    while history.front().is_some_and(|first| {
+        history.len() >= MAX_HISTORY_FRAMES
+            || now.saturating_duration_since(time_of(first)) > HISTORY_WINDOW
+    }) {
+        history.pop_front();
+    }
+    history.push_back(sample);
 }
 
 pub struct Monitor {
     latest: Arc<Mutex<Option<Arc<Snapshot>>>>,
+    interval_ms: Arc<AtomicU64>,
     // Dropping the sender also wakes the worker when it is waiting between samples.
     _stop: mpsc::Sender<()>,
 }
@@ -58,15 +115,17 @@ impl Monitor {
         let mut system = System::new().map_err(io::Error::other)?;
         let latest = Arc::new(Mutex::new(None));
         let publish_to = Arc::clone(&latest);
+        let interval_ms = Arc::new(AtomicU64::new(UpdateSpeed::default().millis()));
+        let worker_interval_ms = Arc::clone(&interval_ms);
         let (stop, stop_rx) = mpsc::channel();
 
         thread::Builder::new()
             .name("tuskmanager-sampler".into())
             .spawn(move || {
-                let mut history: VecDeque<Reading> = VecDeque::new();
+                let mut history = VecDeque::new();
+                let mut device_history = VecDeque::new();
                 let mut devices = DeviceCollector::new();
                 let mut service_sample = None;
-                let interval = SAMPLE_INTERVAL.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
 
                 loop {
                     let cpu_ready = !history.is_empty();
@@ -81,20 +140,15 @@ impl Monitor {
                             .without_tasks(),
                     );
                     let now = Instant::now();
-                    while history
-                        .front()
-                        .is_some_and(|reading| now.duration_since(reading.time) > HISTORY_WINDOW)
-                    {
-                        history.pop_front();
-                    }
-                    history.push_back(Reading {
+                    let reading = Reading {
                         time: now,
                         cpu: cpu_ready
                             .then(|| system.global_cpu_usage())
                             .and_then(percent),
                         memory_used: system.used_memory(),
                         memory_total: system.total_memory(),
-                    });
+                    };
+                    push_sample(&mut history, now, reading, |sample| sample.time);
 
                     let logical_cpus = system.cpus().len().max(1) as f32;
                     let logical_cpu_usage = system
@@ -121,7 +175,13 @@ impl Monitor {
                         })
                         .collect();
 
-                    let device_readings = devices.sample(now);
+                    let device_sample = DeviceFrame {
+                        time: now,
+                        devices: devices.sample(now).into(),
+                    };
+                    push_sample(&mut device_history, now, device_sample, |sample| {
+                        sample.time
+                    });
                     let (service_time, service_inventory) = service_sample
                         .get_or_insert_with(|| (Instant::now(), Arc::new(services::inventory())));
                     if service_time.elapsed() >= SERVICE_INTERVAL {
@@ -133,12 +193,15 @@ impl Monitor {
                         processes,
                         history: history.clone(),
                         logical_cpu_usage,
-                        devices: device_readings,
+                        device_history: device_history.clone(),
                         services: Arc::clone(service_inventory),
                     });
                     *publish_to.lock().expect("snapshot lock poisoned") = Some(snapshot);
                     notify();
 
+                    let interval =
+                        Duration::from_millis(worker_interval_ms.load(Ordering::Relaxed))
+                            .max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
                     if stop_rx.recv_timeout(interval) != Err(mpsc::RecvTimeoutError::Timeout) {
                         break;
                     }
@@ -147,12 +210,17 @@ impl Monitor {
 
         Ok(Self {
             latest,
+            interval_ms,
             _stop: stop,
         })
     }
 
     pub fn latest(&self) -> Option<Arc<Snapshot>> {
         self.latest.lock().expect("snapshot lock poisoned").clone()
+    }
+
+    pub fn set_update_speed(&self, speed: UpdateSpeed) {
+        self.interval_ms.store(speed.millis(), Ordering::Relaxed);
     }
 }
 
@@ -215,5 +283,26 @@ mod tests {
         assert_eq!(display_name("hello\nworld\u{202e}.exe"), "hello�world�.exe");
         assert_eq!(display_name("  "), "Unknown process");
         assert_eq!(display_name("東京.exe"), "東京.exe");
+    }
+
+    #[test]
+    fn history_keeps_only_recent_samples_with_a_fixed_capacity() {
+        let start = Instant::now();
+        let mut history = VecDeque::new();
+        for i in 0..=180 {
+            let now = start + Duration::from_millis(i * 500);
+            push_sample(&mut history, now, now, |time| *time);
+        }
+        assert_eq!(history.len(), 121);
+        assert_eq!(history.front(), Some(&(start + Duration::from_secs(30))));
+
+        let resumed = start + Duration::from_secs(151);
+        push_sample(&mut history, resumed, resumed, |time| *time);
+        assert_eq!(history, [resumed]);
+        for i in 1..=140 {
+            let now = resumed + Duration::from_millis(i);
+            push_sample(&mut history, now, now, |time| *time);
+        }
+        assert_eq!(history.len(), 121);
     }
 }

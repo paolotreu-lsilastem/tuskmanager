@@ -6,10 +6,10 @@
 TuskManager is a Rust desktop task manager for Windows 11. The project aims to cover the workflows of Windows Task Manager and then improve responsiveness, stability, and day-to-day usability. The interface has its own visual design and follows familiar processes and performance concepts.
 
 - **Processes and Details** show live CPU and working-set memory, with search, sorting, parent PIDs, and process age.
-- **Performance** shows a 60-second CPU and memory history, logical processor usage, and per-device storage and network throughput.
+- **Performance** shows 60-second CPU and memory charts, logical processor usage, and selectable history for each volume and network interface.
 - **Services** lists Windows services visible to the current account, with state and a PID link to Details.
 
-Press `Ctrl+F` to focus search. Use **Pause updates** to inspect a frozen snapshot. Process and service controls are tracked in the [roadmap](ROADMAP.md).
+Press `Ctrl+F` to focus search. Set **Update speed** in the sidebar and use **Pause updates** to inspect a frozen snapshot. Process and service controls are tracked in the [roadmap](ROADMAP.md).
 
 ## Download
 

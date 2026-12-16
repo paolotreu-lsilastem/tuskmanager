@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use eframe::egui::{self, Color32, RichText, Stroke};
 use egui_extras::{Column, TableBuilder};
 
-use crate::monitor::{HISTORY_WINDOW, Monitor, Process, Reading, Snapshot};
+use crate::monitor::{Monitor, Process, Reading, Snapshot, UpdateSpeed};
 
+mod chart;
 mod resources;
 mod service_view;
 
@@ -45,7 +46,11 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let previous_speed = self.dashboard.update_speed;
         self.dashboard.show(ui);
+        if self.dashboard.update_speed != previous_speed {
+            self.monitor.set_update_speed(self.dashboard.update_speed);
+        }
     }
 }
 
@@ -177,6 +182,8 @@ struct Dashboard {
     snapshot: Option<Arc<Snapshot>>,
     filter: String,
     service_view: service_view::ServiceView,
+    performance_view: resources::PerformanceView,
+    update_speed: UpdateSpeed,
     focus_process_search: bool,
     sort: Sort,
     visible_rows: Vec<usize>,
@@ -220,7 +227,7 @@ impl Dashboard {
                         let focus_search = std::mem::take(&mut self.focus_process_search) || search;
                         self.processes(ui, focus_search);
                     }
-                    Page::Performance => self.performance(ui),
+                    Page::Performance => self.performance_view.show(ui, self.snapshot.as_deref()),
                     Page::Services => {
                         if let Some(pid) =
                             self.service_view.show(ui, self.snapshot.as_deref(), search)
@@ -276,6 +283,17 @@ impl Dashboard {
                 .min_size(egui::vec2(ui.available_width(), 37.0));
             if ui.add(button).clicked() {
                 self.open(page);
+            }
+        }
+
+        ui.add_space(16.0);
+        ui.label("Update speed");
+        for speed in UpdateSpeed::ALL {
+            let button = egui::Button::selectable(self.update_speed == speed, speed.label())
+                .frame(true)
+                .min_size(egui::vec2(ui.available_width(), 26.0));
+            if ui.add(button).clicked() {
+                self.update_speed = speed;
             }
         }
 
@@ -487,120 +505,6 @@ impl Dashboard {
             ui.ctx().request_repaint();
         }
     }
-
-    fn performance(&self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Last 60 seconds").color(MUTED));
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            let reading = self.reading();
-            let memory = reading
-                .filter(|reading| reading.memory_total > 0)
-                .map(|reading| {
-                    format!(
-                        "{} of {}",
-                        bytes_label(reading.memory_used),
-                        bytes_label(reading.memory_total)
-                    )
-                });
-
-            let chart_panel = |ui: &mut egui::Ui,
-                               label: &str,
-                               accent: Color32,
-                               value_at: fn(&Reading) -> Option<f32>,
-                               detail: Option<&str>| {
-                card().show(ui, |ui| {
-                    ui.label(RichText::new(label).strong().color(MUTED));
-                    ui.label(
-                        RichText::new(percent_label(reading.and_then(value_at)))
-                            .size(29.0)
-                            .strong()
-                            .color(accent),
-                    );
-                    if let Some(detail) = detail {
-                        ui.label(RichText::new(detail).color(MUTED));
-                    }
-                    ui.add_space(4.0);
-                    self.chart(ui, accent, value_at);
-                });
-            };
-
-            chart_panel(ui, "CPU usage", CPU, |sample| sample.cpu, None);
-            chart_panel(
-                ui,
-                "Memory usage",
-                MEMORY,
-                Reading::memory_percent,
-                memory.as_deref(),
-            );
-            if let Some(snapshot) = &self.snapshot {
-                resources::logical_cpus(ui, &snapshot.logical_cpu_usage);
-                resources::devices(ui, &snapshot.devices);
-            }
-        });
-    }
-
-    fn chart(&self, ui: &mut egui::Ui, accent: Color32, value_at: fn(&Reading) -> Option<f32>) {
-        let (rect, painter) = ui.allocate_painter(
-            egui::vec2(ui.available_width(), 130.0),
-            egui::Sense::hover(),
-        );
-        let mut rect = rect.rect.shrink(2.0);
-        rect.min.x += 38.0;
-        rect.min.y += 7.0;
-        rect.max.y -= 7.0;
-        painter.rect_filled(rect, 4, CANVAS);
-
-        for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            let y = egui::lerp(rect.y_range(), fraction);
-            painter.hline(rect.x_range(), y, Stroke::new(1.0, OUTLINE));
-        }
-        for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            let x = egui::lerp(rect.x_range(), fraction);
-            painter.vline(x, rect.y_range(), Stroke::new(1.0, OUTLINE));
-        }
-        for (fraction, label) in [(0.0, "100%"), (0.5, "50%"), (1.0, "0%")] {
-            let y = egui::lerp(rect.y_range(), fraction);
-            painter.text(
-                egui::pos2(rect.left() - 6.0, y),
-                egui::Align2::RIGHT_CENTER,
-                label,
-                egui::FontId::proportional(11.0),
-                MUTED,
-            );
-        }
-
-        if let Some(snapshot) = &self.snapshot
-            && let Some(latest) = snapshot.history.back()
-        {
-            let mut last: Option<(Instant, egui::Pos2)> = None;
-            for sample in &snapshot.history {
-                let Some(value) = value_at(sample) else {
-                    last = None;
-                    continue;
-                };
-                let age = latest.time.duration_since(sample.time).as_secs_f32();
-                let x = egui::lerp(rect.x_range(), 1.0 - age / HISTORY_WINDOW.as_secs_f32());
-                let y = egui::lerp(rect.y_range(), 1.0 - value / 100.0);
-                let point = egui::pos2(x, y);
-                if let Some((previous_time, previous_point)) = last
-                    && sample.time.duration_since(previous_time) <= Duration::from_secs(3)
-                {
-                    painter.line_segment([previous_point, point], Stroke::new(2.0, accent));
-                }
-                last = Some((sample.time, point));
-            }
-            if let Some((_, point)) = last {
-                painter.circle_filled(point, 3.0, accent);
-            }
-        }
-
-        ui.horizontal(|ui| {
-            ui.add_space(38.0);
-            ui.label(RichText::new("60 s ago").small().color(MUTED));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new("Latest sample").small().color(MUTED));
-            });
-        });
-    }
 }
 
 fn search_field(
@@ -698,14 +602,14 @@ mod tests {
                 })
                 .collect(),
             history: [Reading {
-                time: Instant::now(),
+                time: std::time::Instant::now(),
                 cpu: Some(cpu),
                 memory_used: 5 * 1024 * 1024 * 1024,
                 memory_total: 16 * 1024 * 1024 * 1024,
             }]
             .into(),
             logical_cpu_usage: vec![Some(cpu)],
-            devices: Vec::new(),
+            device_history: Default::default(),
             services: Arc::new(Ok(Vec::new())),
         })
     }
@@ -777,6 +681,86 @@ mod tests {
         harness.run();
         harness.get_by_label("Last 60 seconds");
         harness.get_by_label("17.0%");
+    }
+
+    #[test]
+    fn update_speed_can_be_chosen_by_its_accessible_control() {
+        let mut harness = Harness::builder().with_size([960.0, 680.0]).build_ui_state(
+            |ui, dashboard: &mut Dashboard| dashboard.show(ui),
+            Dashboard::default(),
+        );
+
+        harness
+            .get_by_role_and_label(Role::Button, "Low (2 s)")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().update_speed.millis(), 2000);
+    }
+
+    #[test]
+    fn network_graph_keeps_the_selected_device_across_snapshots() {
+        use crate::devices::{DeviceKey, DeviceKind, DeviceReading};
+        use crate::monitor::DeviceFrame;
+        use std::time::Instant;
+        use sysinfo::MacAddr;
+
+        let device = |name: &str, incoming| DeviceReading {
+            key: DeviceKey::Network(name.into(), MacAddr::UNSPECIFIED),
+            kind: DeviceKind::Network,
+            name: name.into(),
+            incoming: Some(incoming),
+            outgoing: None,
+        };
+        let sample = |devices: Vec<DeviceReading>| {
+            let mut sample = snapshot(42.0, &[]);
+            Arc::get_mut(&mut sample)
+                .unwrap()
+                .device_history
+                .push_back(DeviceFrame {
+                    time: Instant::now(),
+                    devices: devices.into(),
+                });
+            sample
+        };
+        let mut dashboard = Dashboard::default();
+        dashboard.receive(sample(vec![
+            device("Ethernet", 1024),
+            device("Wi-Fi", 2048),
+        ]));
+        let mut harness = Harness::builder()
+            .with_size([960.0, 680.0])
+            .build_ui_state(|ui, dashboard| dashboard.show(ui), dashboard);
+
+        harness.get_by_label("Performance").click();
+        harness.run();
+        harness.get_by_label("Network").click();
+        harness.run();
+        harness.get_by_label("Receive 1.0 KiB/s");
+        harness.get_by_role_and_label(Role::Button, "Wi-Fi").click();
+        harness.run();
+        harness.get_by_label("Receive 2.0 KiB/s");
+        harness.state_mut().receive(sample(vec![
+            device("Wi-Fi", 4096),
+            device("Ethernet", 1024),
+        ]));
+        harness.run();
+        harness.get_by_label("Receive 4.0 KiB/s");
+
+        harness.get_by_label("Pause updates").click();
+        harness.run();
+        harness
+            .state_mut()
+            .receive(sample(vec![device("Wi-Fi", 8192)]));
+        harness.run();
+        harness.get_by_label("Receive 4.0 KiB/s");
+        harness.get_by_label("Resume updates").click();
+        harness.run();
+
+        harness
+            .state_mut()
+            .receive(sample(vec![device("Ethernet", 1024)]));
+        harness.run();
+        harness.get_by_label("Receive 1.0 KiB/s");
     }
 
     #[test]

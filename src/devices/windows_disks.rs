@@ -11,7 +11,7 @@ use windows_sys::Win32::System::Performance::{
     PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 
-use super::{DeviceKind, DeviceReading, clean_label};
+use super::{DeviceKey, DeviceKind, DeviceReading, clean_label};
 
 const MAX_COUNTER_ARRAY_BYTES: u32 = 1024 * 1024;
 const _: () = assert!(align_of::<u64>() >= align_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
@@ -86,6 +86,7 @@ impl WindowsDisks {
             .map(|(device, &(incoming, outgoing))| {
                 let ready = self.previous.contains(device);
                 DeviceReading {
+                    key: DeviceKey::Volume(device.clone()),
                     kind: DeviceKind::Disk,
                     name: clean_label(&String::from_utf16_lossy(device)),
                     incoming: incoming.filter(|_| ready),

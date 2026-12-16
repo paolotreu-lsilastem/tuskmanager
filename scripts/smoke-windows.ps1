@@ -179,6 +179,22 @@ Invoke-SmokeSession $path {
     $null = Wait-Element $root 'Live'
     Activate-Button $root 'Performance'
     $null = Wait-Element $root 'Last 60 seconds'
+    Activate-Button $root 'Storage'
+    $null = Wait-Element $root 'Storage throughput'
+    Activate-Button $root 'Network'
+    $null = Wait-Element $root 'Network throughput'
+
+    Activate-Button $root 'Low (2 s)'
+    $speed = Wait-Element $root 'Low (2 s)' ([System.Windows.Automation.ControlType]::Button)
+    $speedToggle = $speed.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($speedToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On -and
+        $timer.ElapsedMilliseconds -lt 5000) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($speedToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+        throw 'The update speed did not change.'
+    }
 
     Activate-Button $root 'Details'
     $null = Wait-Element $root 'Parent PID'
@@ -202,4 +218,4 @@ Invoke-SmokeSession $path {
     $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
 }
 
-Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, performance, details, services, close, and relaunch.'
+Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, storage and network, update speed, details, services, close, and relaunch.'

@@ -21,16 +21,19 @@ pub enum DeviceKind {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeviceReading {
+    pub(crate) key: DeviceKey,
     pub kind: DeviceKind,
     pub name: String,
     pub incoming: Option<u64>,
     pub outgoing: Option<u64>,
 }
 
-#[derive(Eq, Hash, PartialEq)]
-enum DeviceKey {
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum DeviceKey {
     #[cfg(not(windows))]
     Disk(PathBuf, Option<u64>),
+    #[cfg(windows)]
+    Volume(Vec<u16>),
     Network(OsString, MacAddr),
 }
 
@@ -88,10 +91,11 @@ impl DeviceCollector {
                     },
                 );
                 if let Some(totals) = totals {
-                    self.previous.insert(key, totals);
+                    self.previous.insert(key.clone(), totals);
                 }
                 let (incoming, outgoing) = rates.unwrap_or_default();
                 readings.push(DeviceReading {
+                    key,
                     kind,
                     name,
                     incoming,
