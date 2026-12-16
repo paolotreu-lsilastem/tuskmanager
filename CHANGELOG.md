@@ -4,6 +4,12 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.2.2 (2026-12-16)
+
+- Add persistent per-user preferences for the update speed, startup view, and always-on-top window mode.
+- Let users choose the CPU, Memory, Parent PID, and Started columns in Details. Name and PID stay visible, and the sort resets to a visible column when needed.
+- Save settings with atomic file replacement, recover from malformed settings with defaults, and provide a Restore Defaults action.
+
 ## 0.2.1 (2026-12-16)
 
 - Add selectable 60-second read/write and receive/send charts for individual volumes and interfaces. Keep the two rates on a common scale and show gaps when samples are unavailable.

@@ -2,6 +2,7 @@
 
 mod devices;
 mod monitor;
+mod preferences;
 mod services;
 mod ui;
 

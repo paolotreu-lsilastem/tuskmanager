@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,10 +9,12 @@ use eframe::egui::{self, Color32, RichText, Stroke};
 use egui_extras::{Column, TableBuilder};
 
 use crate::monitor::{Monitor, Process, Reading, Snapshot, UpdateSpeed};
+use crate::preferences::{self, DetailColumns, Preferences, StartupView};
 
 mod chart;
 mod resources;
 mod service_view;
+mod settings;
 
 const CANVAS: Color32 = Color32::from_rgb(240, 244, 249);
 const INK: Color32 = Color32::from_rgb(21, 37, 55);
@@ -23,15 +27,38 @@ const MEMORY: Color32 = Color32::from_rgb(45, 80, 178);
 pub struct App {
     monitor: Monitor,
     dashboard: Dashboard,
+    settings_path: io::Result<PathBuf>,
 }
 
 impl App {
     pub fn new(ctx: &egui::Context) -> std::io::Result<Self> {
         configure_style(ctx);
+        let settings_path = preferences::settings_path();
+        let mut dashboard = Dashboard::default();
+        match settings_path.as_deref() {
+            Ok(path) => match preferences::load(path) {
+                Ok(saved) => {
+                    dashboard.preferences = saved;
+                    dashboard.page = saved.startup_view.into();
+                }
+                Err(error) => {
+                    dashboard.settings_notice = Some(format!(
+                        "Could not load preferences. Defaults are active. {error}"
+                    ))
+                }
+            },
+            Err(error) => dashboard.settings_notice = Some(error.to_string()),
+        }
+        if dashboard.preferences.always_on_top {
+            set_window_level(ctx, true);
+        }
         let ctx = ctx.clone();
         Ok(Self {
-            monitor: Monitor::start(move || ctx.request_repaint())?,
-            dashboard: Dashboard::default(),
+            monitor: Monitor::start(dashboard.preferences.update_speed, move || {
+                ctx.request_repaint()
+            })?,
+            dashboard,
+            settings_path,
         })
     }
 }
@@ -46,12 +73,35 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let previous_speed = self.dashboard.update_speed;
+        let previous = self.dashboard.preferences;
         self.dashboard.show(ui);
-        if self.dashboard.update_speed != previous_speed {
-            self.monitor.set_update_speed(self.dashboard.update_speed);
+        let current = self.dashboard.preferences;
+        if current.update_speed != previous.update_speed {
+            self.monitor.set_update_speed(current.update_speed);
+        }
+        if current.always_on_top != previous.always_on_top {
+            set_window_level(ui.ctx(), current.always_on_top);
+        }
+        let save_requested = std::mem::take(&mut self.dashboard.save_preferences);
+        if current != previous || save_requested {
+            self.dashboard.settings_notice = match &self.settings_path {
+                Ok(path) => preferences::save(path, &current)
+                    .err()
+                    .map(|error| format!("Could not save preferences. {error}")),
+                Err(error) => Some(error.to_string()),
+            };
+            ui.ctx().request_repaint();
         }
     }
+}
+
+fn set_window_level(ctx: &egui::Context, always_on_top: bool) {
+    let level = if always_on_top {
+        egui::WindowLevel::AlwaysOnTop
+    } else {
+        egui::WindowLevel::Normal
+    };
+    ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
 }
 
 fn configure_style(ctx: &egui::Context) {
@@ -80,6 +130,7 @@ enum Page {
     Performance,
     Details,
     Services,
+    Settings,
 }
 
 impl Page {
@@ -89,6 +140,18 @@ impl Page {
             Self::Performance => "Performance",
             Self::Details => "Details",
             Self::Services => "Services",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+impl From<StartupView> for Page {
+    fn from(view: StartupView) -> Self {
+        match view {
+            StartupView::Processes => Self::Processes,
+            StartupView::Performance => Self::Performance,
+            StartupView::Details => Self::Details,
+            StartupView::Services => Self::Services,
         }
     }
 }
@@ -104,6 +167,25 @@ enum SortColumn {
 }
 
 impl SortColumn {
+    const ALL: [Self; 6] = [
+        Self::Name,
+        Self::Pid,
+        Self::Cpu,
+        Self::Memory,
+        Self::ParentPid,
+        Self::Started,
+    ];
+
+    fn is_visible(self, details: bool, columns: DetailColumns) -> bool {
+        match self {
+            Self::Name | Self::Pid => true,
+            Self::Cpu => !details || columns.cpu,
+            Self::Memory => !details || columns.memory,
+            Self::ParentPid => details && columns.parent_pid,
+            Self::Started => details && columns.started,
+        }
+    }
+
     fn title(self) -> &'static str {
         match self {
             Self::Name => "Name",
@@ -183,7 +265,9 @@ struct Dashboard {
     filter: String,
     service_view: service_view::ServiceView,
     performance_view: resources::PerformanceView,
-    update_speed: UpdateSpeed,
+    preferences: Preferences,
+    settings_notice: Option<String>,
+    save_preferences: bool,
     focus_process_search: bool,
     sort: Sort,
     visible_rows: Vec<usize>,
@@ -206,8 +290,8 @@ impl Dashboard {
     fn show(&mut self, ui: &mut egui::Ui) {
         let search =
             ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
-        if search && self.page == Page::Performance {
-            self.open(Page::Processes);
+        if search && matches!(self.page, Page::Performance | Page::Settings) {
+            self.page = Page::Processes;
         }
 
         egui::Panel::left("navigation")
@@ -233,27 +317,15 @@ impl Dashboard {
                             self.service_view.show(ui, self.snapshot.as_deref(), search)
                         {
                             self.filter = format!("pid:{pid}");
-                            self.open(Page::Details);
+                            self.page = Page::Details;
                             self.rows_dirty = true;
                             self.focus_process_search = true;
                             ui.ctx().request_repaint();
                         }
                     }
+                    Page::Settings => self.settings(ui),
                 }
             });
-    }
-
-    fn open(&mut self, page: Page) {
-        self.page = page;
-        if page == Page::Processes
-            && matches!(
-                self.sort.column,
-                SortColumn::ParentPid | SortColumn::Started
-            )
-        {
-            self.sort = Sort::default();
-            self.rows_dirty = true;
-        }
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -277,23 +349,25 @@ impl Dashboard {
             Page::Performance,
             Page::Details,
             Page::Services,
+            Page::Settings,
         ] {
             let button = egui::Button::selectable(self.page == page, page.title())
                 .frame(true)
                 .min_size(egui::vec2(ui.available_width(), 37.0));
             if ui.add(button).clicked() {
-                self.open(page);
+                self.page = page;
             }
         }
 
         ui.add_space(16.0);
         ui.label("Update speed");
         for speed in UpdateSpeed::ALL {
-            let button = egui::Button::selectable(self.update_speed == speed, speed.label())
-                .frame(true)
-                .min_size(egui::vec2(ui.available_width(), 26.0));
+            let button =
+                egui::Button::selectable(self.preferences.update_speed == speed, speed.label())
+                    .frame(true)
+                    .min_size(egui::vec2(ui.available_width(), 26.0));
             if ui.add(button).clicked() {
-                self.update_speed = speed;
+                self.preferences.update_speed = speed;
             }
         }
 
@@ -309,6 +383,9 @@ impl Dashboard {
     fn heading(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.heading(RichText::new(self.page.title()).size(28.0).strong());
+            if self.page == Page::Settings {
+                return;
+            }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let button = if self.paused {
@@ -399,6 +476,25 @@ impl Dashboard {
             return;
         }
 
+        let details = self.page == Page::Details;
+        let visible =
+            |column: SortColumn| column.is_visible(details, self.preferences.detail_columns);
+        let columns: Vec<_> = SortColumn::ALL
+            .into_iter()
+            .filter(|&column| visible(column))
+            .collect();
+        if !columns.contains(&self.sort.column) {
+            self.sort = if columns.contains(&SortColumn::Cpu) {
+                Sort::default()
+            } else {
+                Sort {
+                    column: SortColumn::Pid,
+                    descending: false,
+                }
+            };
+            self.rows_dirty = true;
+        }
+
         if self.rows_dirty {
             self.visible_rows.clear();
             let filter = self.filter.trim().to_lowercase();
@@ -436,38 +532,24 @@ impl Dashboard {
             return;
         }
 
-        let basic = [
-            SortColumn::Name,
-            SortColumn::Pid,
-            SortColumn::Cpu,
-            SortColumn::Memory,
-        ];
-        let additional = [SortColumn::ParentPid, SortColumn::Started];
-        let columns = basic.iter().copied().chain(additional.into_iter().take(
-            if self.page == Page::Details {
-                additional.len()
-            } else {
-                0
-            },
-        ));
         let mut clicked_sort = None;
-        let details = self.page == Page::Details;
         let mut table = TableBuilder::new(ui)
             .id_salt("process-table")
             .striped(true)
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::remainder().clip(true))
-            .column(Column::exact(if details { 64.0 } else { 74.0 }))
-            .column(Column::exact(if details { 72.0 } else { 90.0 }))
-            .column(Column::exact(if details { 100.0 } else { 110.0 }));
-        if details {
-            table = table
-                .column(Column::exact(94.0))
-                .column(Column::exact(89.0));
+            .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
+        for column in &columns {
+            table = table.column(match column {
+                SortColumn::Name => Column::remainder().clip(true),
+                SortColumn::Pid => Column::exact(if details { 64.0 } else { 74.0 }),
+                SortColumn::Cpu => Column::exact(if details { 72.0 } else { 90.0 }),
+                SortColumn::Memory => Column::exact(if details { 100.0 } else { 110.0 }),
+                SortColumn::ParentPid => Column::exact(94.0),
+                SortColumn::Started => Column::exact(89.0),
+            });
         }
         table
             .header(31.0, |mut header| {
-                for column in columns.clone() {
+                for &column in &columns {
                     header.col(|ui| {
                         let title = column.title();
                         let label = if self.sort.column == column {
@@ -485,7 +567,7 @@ impl Dashboard {
             .body(|body| {
                 body.rows(23.0, self.visible_rows.len(), |mut row| {
                     let process = &snapshot.processes[self.visible_rows[row.index()]];
-                    for column in columns.clone() {
+                    for &column in &columns {
                         row.col(|ui| {
                             let value = column.value(process);
                             if column == SortColumn::Name {
@@ -694,7 +776,7 @@ mod tests {
             .get_by_role_and_label(Role::Button, "Low (2 s)")
             .click();
         harness.run();
-        assert_eq!(harness.state().update_speed.millis(), 2000);
+        assert_eq!(harness.state().preferences.update_speed.millis(), 2000);
     }
 
     #[test]
@@ -792,5 +874,33 @@ mod tests {
         harness.get_by_label("Alpha.exe");
         assert!(harness.query_by_label("other51.exe").is_none());
         assert_eq!(harness.state().filter, "pid:51");
+    }
+
+    #[test]
+    fn hiding_a_details_column_replaces_its_sort_and_keeps_process_columns() {
+        let mut dashboard = Dashboard {
+            page: Page::Details,
+            ..Default::default()
+        };
+        dashboard.receive(snapshot(42.0, &[("Alpha.exe", 51, 10.0)]));
+        let mut harness = Harness::builder()
+            .with_size([960.0, 680.0])
+            .build_ui_state(|ui, dashboard| dashboard.show(ui), dashboard);
+
+        harness.get_by_label("Memory").click();
+        harness.run();
+        harness.get_by_label("Memory desc");
+        harness.get_by_label("Settings").click();
+        harness.run();
+        harness.get_by_label("Show Memory column").click();
+        harness.run();
+        harness.get_by_label("Details").click();
+        harness.run();
+        assert!(harness.query_by_label("Memory").is_none());
+        harness.get_by_label("CPU desc");
+
+        harness.get_by_label("Processes").click();
+        harness.run();
+        harness.get_by_label("Memory");
     }
 }

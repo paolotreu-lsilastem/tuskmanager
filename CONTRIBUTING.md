@@ -31,7 +31,7 @@ cargo build --locked --release
 .\scripts\smoke-windows.ps1 -Executable .\target\release\tuskmanager.exe
 ```
 
-The test starts its own instance, waits for live data, sorts and searches by PID, and pauses and resumes updates. It opens both device chart sections, changes the update speed, and checks Details and Services. It closes the window and relaunches to check the initial view. It exercises native keyboard editing when the test window owns focus and resizing when the window exposes a resize pattern. Run it from a standard shell for the standard-user case and an elevated shell for the administrator case. Use the same token for the test runner and the application.
+The test starts its own instances with an isolated temporary settings directory. It waits for live data, sorts and searches by PID, pauses and resumes updates, opens both device chart sections, and checks Details and Services. It relaunches to verify persisted settings, then restores defaults and verifies a fresh launch. It exercises native keyboard editing when the test window owns focus and resizing when the window exposes a resize pattern. Run it from a standard shell for the standard-user case and an elevated shell for the administrator case. Use the same token for the test runner and the application.
 
 If PowerShell treats the WSL checkout's share path as remote under `RemoteSigned`, use a Windows-local checkout or a Windows-local copy of the reviewed test script. [PowerShell execution policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies)
 

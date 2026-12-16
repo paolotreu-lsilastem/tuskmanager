@@ -18,6 +18,12 @@ The app uses the caller's Windows token and performs read-only collection. [src/
 
 Any elevation flow requires an explicit user request. Review the design for each privileged action, including the required access mask and the lifecycle of the relevant handle. Keep application state and untrusted process metadata out of privileged command construction.
 
+## Preferences
+
+[src/preferences.rs](../src/preferences.rs) stores only UI preferences in a bounded JSON file. Windows uses `%LOCALAPPDATA%\TuskManager\settings.json`. Linux uses `$XDG_CONFIG_HOME/tuskmanager/settings.json` or `$HOME/.config/tuskmanager/settings.json`. An absolute `TUSKMANAGER_CONFIG_DIR` overrides the per-user configuration directory for an isolated profile.
+
+The app loads preferences once on launch and saves when a user changes a preference or restores defaults. A missing file starts with defaults. Invalid files also load defaults and leave the original file in place until the user saves a preference. Writes synchronize a temporary file in the same directory and then replace the previous file atomically. Concurrent saves each produce a complete file and the last successful save takes effect on the next launch. [Atomic file replacement](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist)
+
 ## Release evolution
 
 Add resource collectors behind the same view data boundary as the existing sampler where the lifecycle and data ownership match. Retain the ability to exercise individual views with synthetic snapshots. Increase complexity only where Windows feature parity or measured cost justifies it.

@@ -20,6 +20,13 @@ public static class TuskManagerSmokeWindow {
     public static extern uint GetDpiForWindow(IntPtr window);
 
     [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int GetWindowLongW(IntPtr window, int index);
+
+    public static bool IsTopmost(IntPtr window) {
+        return (GetWindowLongW(window, -20) & 0x00000008) != 0;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessageW(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
 
@@ -50,16 +57,25 @@ function Wait-Element($Root, [string] $Name, [System.Windows.Automation.ControlT
     throw "Timed out waiting for '$Name' in TuskManager."
 }
 
-function Activate-Button($Root, [string] $Name) {
-    $button = Wait-Element $Root $Name ([System.Windows.Automation.ControlType]::Button)
+function Activate-Control($Root, [string] $Name, [System.Windows.Automation.ControlType] $Type = [System.Windows.Automation.ControlType]::Button) {
+    $button = Wait-Element $Root $Name $Type
     $pattern = $null
     if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $pattern)) {
         $pattern.Invoke()
     } elseif ($button.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref] $pattern)) {
         $pattern.Toggle()
     } else {
-        throw "Button '$Name' does not expose an activation pattern."
+        throw "Control '$Name' does not expose an activation pattern."
     }
+}
+
+function Assert-Topmost([IntPtr] $Window, [bool] $Expected) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ([TuskManagerSmokeWindow]::IsTopmost($Window) -eq $Expected) { return }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.ElapsedMilliseconds -lt 5000)
+    throw "The window topmost state did not become $Expected."
 }
 
 function Invoke-SmokeSession([string] $Path, [scriptblock] $Scenario) {
@@ -159,63 +175,118 @@ function Test-ResizedLayout($Root, [IntPtr] $Window) {
 }
 
 $path = (Resolve-Path -LiteralPath $Executable).ProviderPath
-Invoke-SmokeSession $path {
-    param($root, $app, $window)
+$previousConfig = [Environment]::GetEnvironmentVariable('TUSKMANAGER_CONFIG_DIR', 'Process')
+$configPath = Join-Path ([IO.Path]::GetTempPath()) "tuskmanager-smoke-$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory -Path $configPath
+try {
+    $env:TUSKMANAGER_CONFIG_DIR = $configPath
+    Invoke-SmokeSession $path {
+        param($root, $app, $window)
 
-    Activate-Button $root 'PID'
-    $null = Wait-Element $root 'PID asc'
+        Activate-Control $root 'PID'
+        $null = Wait-Element $root 'PID asc'
 
-    $search = Wait-Element $root 'Search processes' ([System.Windows.Automation.ControlType]::Edit)
-    $value = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $value.SetValue([guid]::NewGuid().ToString())
-    $null = Wait-Element $root 'No matching processes.'
-    Test-NativeSearch $root $app.Id $window $search $value
-    $value.SetValue([string] $app.Id)
-    $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
+        $search = Wait-Element $root 'Search processes' ([System.Windows.Automation.ControlType]::Edit)
+        $value = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $value.SetValue([guid]::NewGuid().ToString())
+        $null = Wait-Element $root 'No matching processes.'
+        Test-NativeSearch $root $app.Id $window $search $value
+        $value.SetValue([string] $app.Id)
+        $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
 
-    Activate-Button $root 'Pause updates'
-    $null = Wait-Element $root 'Paused'
-    Activate-Button $root 'Resume updates'
-    $null = Wait-Element $root 'Live'
-    Activate-Button $root 'Performance'
-    $null = Wait-Element $root 'Last 60 seconds'
-    Activate-Button $root 'Storage'
-    $null = Wait-Element $root 'Storage throughput'
-    Activate-Button $root 'Network'
-    $null = Wait-Element $root 'Network throughput'
+        Activate-Control $root 'Pause updates'
+        $null = Wait-Element $root 'Paused'
+        Activate-Control $root 'Resume updates'
+        $null = Wait-Element $root 'Live'
+        Activate-Control $root 'Performance'
+        $null = Wait-Element $root 'Last 60 seconds'
+        Activate-Control $root 'Storage'
+        $null = Wait-Element $root 'Storage throughput'
+        Activate-Control $root 'Network'
+        $null = Wait-Element $root 'Network throughput'
 
-    Activate-Button $root 'Low (2 s)'
-    $speed = Wait-Element $root 'Low (2 s)' ([System.Windows.Automation.ControlType]::Button)
-    $speedToggle = $speed.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    while ($speedToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On -and
-        $timer.ElapsedMilliseconds -lt 5000) {
-        Start-Sleep -Milliseconds 100
+        Activate-Control $root 'Low (2 s)'
+        $speed = Wait-Element $root 'Low (2 s)' ([System.Windows.Automation.ControlType]::Button)
+        $speedToggle = $speed.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while ($speedToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On -and
+            $timer.ElapsedMilliseconds -lt 5000) {
+            Start-Sleep -Milliseconds 100
+        }
+        if ($speedToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+            throw 'The update speed did not change.'
+        }
+
+        Activate-Control $root 'Details'
+        $null = Wait-Element $root 'Parent PID'
+        $null = Wait-Element $root 'Started'
+        $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
+
+        Activate-Control $root 'Services'
+        $null = Wait-Element $root 'Search services' ([System.Windows.Automation.ControlType]::Edit)
+        $null = Wait-Element $root 'Service name'
+        $null = Wait-Element $root 'State'
+
+        Activate-Control $root 'Settings'
+        Activate-Control $root 'Start in Details'
+        Activate-Control $root 'Show Memory column' ([System.Windows.Automation.ControlType]::CheckBox)
+        Activate-Control $root 'Always on top' ([System.Windows.Automation.ControlType]::CheckBox)
+        Assert-Topmost $window $true
     }
-    if ($speedToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
-        throw 'The update speed did not change.'
+
+    Invoke-SmokeSession $path {
+        param($root, $app, $window)
+
+        $null = Wait-Element $root 'Parent PID'
+        $memoryCondition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Memory')
+        if ($root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $memoryCondition)) {
+            throw 'Details did not restore the hidden Memory column.'
+        }
+        $low = Wait-Element $root 'Low (2 s)' ([System.Windows.Automation.ControlType]::Button)
+        $lowToggle = $low.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        if ($lowToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+            throw 'Relaunch did not restore the update speed.'
+        }
+        Assert-Topmost $window $true
+        $search = Wait-Element $root 'Search processes' ([System.Windows.Automation.ControlType]::Edit)
+        $value = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ([string] $value.Current.Value -ne '') { throw 'Relaunch did not clear the process search.' }
+        Test-ResizedLayout $root $window
+        $value.SetValue([string] $app.Id)
+        $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
+        Activate-Control $root 'Settings'
+        Activate-Control $root 'Restore defaults'
+        Assert-Topmost $window $false
     }
 
-    Activate-Button $root 'Details'
-    $null = Wait-Element $root 'Parent PID'
-    $null = Wait-Element $root 'Started'
-    $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
+    Invoke-SmokeSession $path {
+        param($root, $app, $window)
+        $null = Wait-Element $root 'Running processes'
+        $normal = Wait-Element $root 'Normal (1 s)' ([System.Windows.Automation.ControlType]::Button)
+        $normalToggle = $normal.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        if ($normalToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+            throw 'Relaunch did not restore the default update speed.'
+        }
+        Assert-Topmost $window $false
+        Activate-Control $root 'Details'
+        $null = Wait-Element $root 'Memory'
+    }
 
-    Activate-Button $root 'Services'
-    $null = Wait-Element $root 'Search services' ([System.Windows.Automation.ControlType]::Edit)
-    $null = Wait-Element $root 'Service name'
-    $null = Wait-Element $root 'State'
+    $settingsFile = Join-Path $configPath 'settings.json'
+    Set-Content -LiteralPath $settingsFile -Value '{' -Encoding ascii -NoNewline
+    Invoke-SmokeSession $path {
+        param($root, $app, $window)
+        $null = Wait-Element $root 'Running processes'
+        Assert-Topmost $window $false
+    }
+    if ([IO.File]::ReadAllText($settingsFile) -cne '{') {
+        throw 'Starting with invalid preferences rewrote the original settings file.'
+    }
+
+    Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, storage and network, update speed, details, services, persisted preferences, window level, restored defaults, and invalid settings recovery.'
 }
-
-Invoke-SmokeSession $path {
-    param($root, $app, $window)
-
-    $search = Wait-Element $root 'Search processes' ([System.Windows.Automation.ControlType]::Edit)
-    $value = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    if ([string] $value.Current.Value -ne '') { throw 'Relaunch did not clear the process search.' }
-    Test-ResizedLayout $root $window
-    $value.SetValue([string] $app.Id)
-    $null = Wait-Element $root ([string] $app.Id) ([System.Windows.Automation.ControlType]::Text)
+finally {
+    [Environment]::SetEnvironmentVariable('TUSKMANAGER_CONFIG_DIR', $previousConfig, 'Process')
+    Remove-Item -LiteralPath $configPath -Recurse -Force
 }
-
-Write-Output 'Windows UI smoke passed: live data, PID sort and search, pause, resume, storage and network, update speed, details, services, close, and relaunch.'

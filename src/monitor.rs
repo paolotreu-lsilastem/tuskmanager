@@ -14,7 +14,8 @@ const SERVICE_INTERVAL: Duration = Duration::from_secs(5);
 pub const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 const MAX_HISTORY_FRAMES: usize = 121; // Inclusive endpoints at 500 ms.
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum UpdateSpeed {
     High,
     #[default]
@@ -111,11 +112,11 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn start(notify: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn start(speed: UpdateSpeed, notify: impl Fn() + Send + 'static) -> io::Result<Self> {
         let mut system = System::new().map_err(io::Error::other)?;
         let latest = Arc::new(Mutex::new(None));
         let publish_to = Arc::clone(&latest);
-        let interval_ms = Arc::new(AtomicU64::new(UpdateSpeed::default().millis()));
+        let interval_ms = Arc::new(AtomicU64::new(speed.millis()));
         let worker_interval_ms = Arc::clone(&interval_ms);
         let (stop, stop_rx) = mpsc::channel();
 
@@ -257,7 +258,7 @@ mod tests {
     #[test]
     fn publishes_process_data_then_calculates_cpu_deltas() {
         let (notify, updates) = mpsc::channel();
-        let monitor = Monitor::start(move || {
+        let monitor = Monitor::start(UpdateSpeed::default(), move || {
             let _ = notify.send(());
         })
         .unwrap();
