@@ -20,6 +20,10 @@ Any elevation flow requires an explicit user request. Review the design for each
 
 [src/task_launch.rs](../src/task_launch.rs) accepts full Windows executable paths and resolves bare system tool names with `GetSystemDirectoryW`. `CreateProcessW` receives the executable as a separate application name, a bounded UTF-16 command line, and the executable's directory as the working directory. Arguments are passed verbatim after the quoted executable. Windows applies the current process token, and the call disables handle inheritance. Input stays in the dialog for edits after an error and is discarded on cancel or successful creation. A short-lived worker performs the launch and returns the PID or error to the dialog. [CreateProcessW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw), [GetSystemDirectoryW](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemdirectoryw)
 
+### Planned Task Manager integration
+
+The [TM-017 replacement workflow](../ROADMAP.md#tm-017-task-manager-replacement-and-restore) targets Windows' existing Task Manager launch path so its keyboard shortcut works even when TuskManager is closed. Keep elevated writes in a narrowly scoped install or recovery operation. An administrator-protected install path gives the integration a stable executable across updates. Settings should report observed system state, including third-party replacement and missing installation, independently of per-user preferences. The restore action must work outside the desktop app and preserve configuration that the installer does not own.
+
 ## Preferences
 
 [src/preferences.rs](../src/preferences.rs) stores only UI preferences in a bounded JSON file. Windows uses `%LOCALAPPDATA%\TuskManager\settings.json`. Linux uses `$XDG_CONFIG_HOME/tuskmanager/settings.json` or `$HOME/.config/tuskmanager/settings.json`. An absolute `TUSKMANAGER_CONFIG_DIR` overrides the per-user configuration directory for an isolated profile.

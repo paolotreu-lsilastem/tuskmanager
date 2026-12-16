@@ -33,6 +33,12 @@ Review the parity inventory against the Windows 11 builds under test. Record any
 
 TM-017 covers persisted update speed, startup view, always-on-top, appearance, and direct executable launch with the current token as of `v0.2.4`. File browsing, an explicit administrator launch choice, and opt-in replacement integration remain open. Windows contrast themes are tracked under TM-018.
 
+### TM-017 Task Manager replacement and restore
+
+- Add **Replace Windows Task Manager** and **Restore Windows Task Manager** in Settings. Show the current integration state, explain that the change applies to the whole PC, and request administrator privileges only for enabling or restoring it.
+- With replacement active, `Ctrl+Shift+Esc` opens TuskManager even when it is closed. After restoration, the same shortcut opens Windows Task Manager. Verify both transitions on Windows 11 with standard-user and administrator sessions. Windows owns the shortcut, and Microsoft documents the same behavior for the optional Sysinternals Process Explorer replacement. [Windows keyboard shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows), [Microsoft Press on Process Explorer](https://download.microsoft.com/download/7/3/8/7381E0E8-CE72-4366-9849-13B2BAFBBA3C/Microsoft_Press_ebook_Windows_10_Tools_8.5x11.pdf#page=108)
+- Require an installed executable at a stable path protected from writes by standard users. Preserve an existing third-party configuration and report conflicts. Keep a recovery entry point outside the app so restoration works when TuskManager cannot start. Verify failed activation, canceled elevation, repeated operations, upgrade, and uninstall in an isolated Windows environment.
+
 ## Performance and usability improvements
 
 | ID | Status | Work | Acceptance criteria |
