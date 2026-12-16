@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install Linux font configuration headers
+        if: runner.os == 'Linux'
+        run: |
+          if ! pkg-config --exists fontconfig; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev
+          fi
+      - name: Install minimum supported Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
+      - name: Check formatting
+        run: cargo +1.95.0 fmt --all -- --check
+      - name: Lint
+        run: cargo +1.95.0 clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo +1.95.0 test --locked
+      - name: Build Windows release binary
+        if: runner.os == 'Windows'
+        run: cargo +1.95.0 build --locked --release
+      - name: Check milestone tag against package version
+        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $metadata = cargo +1.95.0 metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = $metadata.packages[0].version
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+              throw "Expected tag v$version for this manifest."
+          }
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Audit locked dependencies
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit

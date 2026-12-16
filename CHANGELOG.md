@@ -1,0 +1,11 @@
+# Changelog
+
+User-facing changes are grouped by development milestone. The package version follows [Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+## 0.1.0 (2026-12-16)
+
+- Start the Windows 11 desktop monitor with a live process list, name and PID search, column sorting, and a `Ctrl+F` search shortcut.
+- Display CPU and physical memory usage and the last 60 seconds of samples. Pause and resume the display while keeping the collector warm.
+- Establish reproducible builds, automated checks, and project documentation for contributors and AI handoffs.

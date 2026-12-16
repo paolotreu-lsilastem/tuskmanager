@@ -1,0 +1,19 @@
+[package]
+name = "tuskmanager"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A responsive desktop system monitor for Windows 11"
+license = "MIT"
+publish = false
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "system_fonts", "x11"] }
+egui_extras = { version = "0.38.1", default-features = false }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+[dev-dependencies]
+egui_kittest = "0.38.1"
+
+[lints.rust]
+unsafe_code = "forbid"
