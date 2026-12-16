@@ -4,6 +4,12 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.1.1 (2026-12-16)
+
+- Build portable Windows x64 ZIP packages with SHA-256 checksums in CI and publish them to GitHub Releases from new version tags after the checks pass.
+- Add CI and release status badges and a download link to the README.
+- Install the Wayland development libraries required by Linux CI.
+
 ## 0.1.0 (2026-12-16)
 
 - Start the Windows 11 desktop monitor with a live process list, name and PID search, column sorting, and a `Ctrl+F` search shortcut.

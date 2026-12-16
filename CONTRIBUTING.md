@@ -12,7 +12,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-GitHub Actions runs these checks on Windows and Linux with the minimum supported Rust toolchain. It also builds the Windows release binary and runs the RustSec audit against the committed lockfile. [RustSec Advisory Database](https://rustsec.org/)
+GitHub Actions runs these checks on branch pushes and pull requests with the minimum supported Rust toolchain. It also builds the Windows release binary and runs the RustSec audit against the committed lockfile. Successful Windows builds on `main` provide a ZIP and SHA-256 checksum in the workflow run's artifacts. [CI runs](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/ci.yml), [RustSec Advisory Database](https://rustsec.org/)
 
 Run the app from a native Windows shell to exercise live Windows collection and window behavior.
 
@@ -20,7 +20,7 @@ Run the app from a native Windows shell to exercise live Windows collection and 
 cargo run --locked
 ```
 
-WSL can run development checks and exercise the Linux desktop build through WSLg. On Debian or Ubuntu, the build uses `pkg-config` and `libfontconfig-dev`. To test the Windows app from a WSL-based workflow, use a Windows Rust installation through a Windows shell or Windows CI. If the Windows build toolchain cannot access the Linux checkout, use a separate checkout on a Windows volume. Record the platform and toolchain with results so Linux, cross-compiled, and Windows-native checks remain distinguishable.
+WSL can run development checks and exercise the Linux desktop build through WSLg. On Debian or Ubuntu, the build uses `pkg-config`, `libfontconfig-dev`, and `libwayland-dev`. To test the Windows app from a WSL-based workflow, use a Windows Rust installation through a Windows shell or Windows CI. If the Windows build toolchain cannot access the Linux checkout, use a separate checkout on a Windows volume. Record the platform and toolchain with results so Linux, cross-compiled, and Windows-native checks remain distinguishable.
 
 ## Automate the Windows desktop smoke test
 
@@ -59,4 +59,6 @@ Every completed development cycle advances the package version in its commit. Us
 2. Record user-facing changes under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). Include the manifest, lockfile, and any changelog updates in the cycle commit.
 3. Group related cycles into a coherent milestone when it makes sense. For the milestone commit, move the accumulated changelog entries into a dated section matching its package version. Check that the tag name is available, create the local `vX.Y.Z` tag for that commit, and verify that it resolves to `HEAD`. The inaugural standalone milestone is `v0.1.0`.
 
-Local development tags identify milestone commits. The owner authorizes public releases separately.
+Keep milestone tags local until the owner authorizes publication. Push the milestone commit to `main` first, then push the matching tag by name. For example, publish an approved `v0.1.1` with `git push origin refs/tags/v0.1.1` after its commit reaches `main`.
+
+A newly pushed `vX.Y.Z` tag starts the release workflow. The tagged commit must be in `main` and its Cargo package version must match the tag. The workflow runs the Windows and Linux checks and audit again, then publishes the Windows x64 ZIP and SHA-256 checksum with generated release notes. The workflow marks `0.x.y` releases as prereleases. Use a new version and tag to publish a correction. [Windows release runs](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/release.yml)

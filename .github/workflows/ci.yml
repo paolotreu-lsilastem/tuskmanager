@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -20,15 +22,31 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Install Linux font configuration headers
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+      - name: Require a release commit on main
+        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
-          if ! pkg-config --exists fontconfig; then
+          if ! pkg-config --exists fontconfig wayland-client; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev
+            sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev libwayland-dev
           fi
       - name: Install minimum supported Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
+      - name: Read and validate package version
+        if: runner.os == 'Windows'
+        id: package
+        shell: pwsh
+        run: |
+          $metadata = cargo +1.95.0 metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = $metadata.packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+              throw "Expected tag v$version for this manifest."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Check formatting
         run: cargo +1.95.0 fmt --all -- --check
       - name: Lint
@@ -38,16 +56,25 @@ jobs:
       - name: Build Windows release binary
         if: runner.os == 'Windows'
         run: cargo +1.95.0 build --locked --release
-      - name: Check milestone tag against package version
-        if: github.ref_type == 'tag' && runner.os == 'Windows'
+      - name: Package Windows x64 build
+        if: runner.os == 'Windows' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
         shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
         run: |
-          $metadata = cargo +1.95.0 metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = $metadata.packages[0].version
-          if ($env:GITHUB_REF_NAME -cne "v$version") {
-              throw "Expected tag v$version for this manifest."
-          }
+          ./scripts/package-windows.ps1 -Version $env:PACKAGE_VERSION `
+              -Executable ./target/release/tuskmanager.exe -OutputDirectory ./target/distribution
+      - name: Upload Windows x64 package
+        if: runner.os == 'Windows' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: |
+            target/distribution/tuskmanager-${{ steps.package.outputs.version }}-windows-x64.zip
+            target/distribution/tuskmanager-${{ steps.package.outputs.version }}-windows-x64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
 
   audit:
     runs-on: ubuntu-latest
