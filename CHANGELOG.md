@@ -4,6 +4,13 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+## 0.2.0 (2026-12-16)
+
+- Add Details with parent PIDs, process age, and exact `pid:` searches.
+- Add a searchable, read-only Windows service inventory with state and links to the associated PID in Details.
+- Expand Performance with logical CPU meters, per-volume read and write rates, and per-interface receive and send rates. Show unavailable counters as a dash.
+- Extend the native smoke test to cover the new views, keyboard input, resizing, and relaunch.
+
 ## 0.1.2 (2026-12-16)
 
 - Resolve the full Git tag reference when verifying the commit before publishing a GitHub Release from an annotated tag.

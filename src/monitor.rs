@@ -6,7 +6,11 @@ use std::time::{Duration, Instant};
 
 use sysinfo::{MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System};
 
+use crate::devices::{DeviceCollector, DeviceReading};
+use crate::services::{self, Service};
+
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+const SERVICE_INTERVAL: Duration = Duration::from_secs(5);
 pub const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 
 pub struct Process {
@@ -15,6 +19,8 @@ pub struct Process {
     pub search_name: String,
     pub cpu: Option<f32>,
     pub memory: u64,
+    pub parent_pid: Option<u32>,
+    pub age_secs: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +42,9 @@ impl Reading {
 pub struct Snapshot {
     pub processes: Vec<Process>,
     pub history: VecDeque<Reading>,
+    pub logical_cpu_usage: Vec<Option<f32>>,
+    pub devices: Vec<DeviceReading>,
+    pub services: Arc<io::Result<Vec<Service>>>,
 }
 
 pub struct Monitor {
@@ -55,6 +64,8 @@ impl Monitor {
             .name("tuskmanager-sampler".into())
             .spawn(move || {
                 let mut history: VecDeque<Reading> = VecDeque::new();
+                let mut devices = DeviceCollector::new();
+                let mut service_sample = None;
                 let interval = SAMPLE_INTERVAL.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
 
                 loop {
@@ -86,6 +97,11 @@ impl Monitor {
                     });
 
                     let logical_cpus = system.cpus().len().max(1) as f32;
+                    let logical_cpu_usage = system
+                        .cpus()
+                        .iter()
+                        .map(|cpu| cpu_ready.then(|| cpu.usage()).and_then(percent))
+                        .collect();
                     let processes = system
                         .processes()
                         .values()
@@ -99,13 +115,26 @@ impl Monitor {
                                     .then(|| process.cpu_usage() / logical_cpus)
                                     .and_then(percent),
                                 memory: process.memory(),
+                                parent_pid: process.parent().map(|pid| pid.as_u32()),
+                                age_secs: (process.start_time() > 0).then(|| process.run_time()),
                             }
                         })
                         .collect();
 
+                    let device_readings = devices.sample(now);
+                    let (service_time, service_inventory) = service_sample
+                        .get_or_insert_with(|| (Instant::now(), Arc::new(services::inventory())));
+                    if service_time.elapsed() >= SERVICE_INTERVAL {
+                        *service_time = Instant::now();
+                        *service_inventory = Arc::new(services::inventory());
+                    }
+
                     let snapshot = Arc::new(Snapshot {
                         processes,
                         history: history.clone(),
+                        logical_cpu_usage,
+                        devices: device_readings,
+                        services: Arc::clone(service_inventory),
                     });
                     *publish_to.lock().expect("snapshot lock poisoned") = Some(snapshot);
                     notify();
@@ -132,8 +161,15 @@ fn percent(value: f32) -> Option<f32> {
 }
 
 fn display_name(name: &str) -> String {
-    let name: String = name
-        .chars()
+    let name = sanitize_label(name);
+    if name.trim().is_empty() {
+        return "Unknown process".into();
+    }
+    name
+}
+
+pub(crate) fn sanitize_label(name: &str) -> String {
+    name.chars()
         .map(|character| match character {
             '\u{061c}'
             | '\u{200e}'
@@ -143,12 +179,7 @@ fn display_name(name: &str) -> String {
             character if character.is_control() => '\u{fffd}',
             character => character,
         })
-        .collect();
-
-    if name.trim().is_empty() {
-        return "Unknown process".into();
-    }
-    name
+        .collect()
 }
 
 #[cfg(test)]

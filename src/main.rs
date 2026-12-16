@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod devices;
 mod monitor;
+mod services;
 mod ui;
 
 fn main() -> eframe::Result {

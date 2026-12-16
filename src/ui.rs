@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -6,6 +7,9 @@ use eframe::egui::{self, Color32, RichText, Stroke};
 use egui_extras::{Column, TableBuilder};
 
 use crate::monitor::{HISTORY_WINDOW, Monitor, Process, Reading, Snapshot};
+
+mod resources;
+mod service_view;
 
 const CANVAS: Color32 = Color32::from_rgb(240, 244, 249);
 const INK: Color32 = Color32::from_rgb(21, 37, 55);
@@ -69,6 +73,19 @@ enum Page {
     #[default]
     Processes,
     Performance,
+    Details,
+    Services,
+}
+
+impl Page {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Processes => "Processes",
+            Self::Performance => "Performance",
+            Self::Details => "Details",
+            Self::Services => "Services",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -77,6 +94,32 @@ enum SortColumn {
     Pid,
     Cpu,
     Memory,
+    ParentPid,
+    Started,
+}
+
+impl SortColumn {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::Pid => "PID",
+            Self::Cpu => "CPU",
+            Self::Memory => "Memory",
+            Self::ParentPid => "Parent PID",
+            Self::Started => "Started",
+        }
+    }
+
+    fn value(self, process: &Process) -> Cow<'_, str> {
+        match self {
+            Self::Name => Cow::Borrowed(&process.name),
+            Self::Pid => process.pid.to_string().into(),
+            Self::Cpu => percent_label(process.cpu).into(),
+            Self::Memory => bytes_label(process.memory).into(),
+            Self::ParentPid => pid_label(process.parent_pid).into(),
+            Self::Started => age_label(process.age_secs).into(),
+        }
+    }
 }
 
 struct Sort {
@@ -108,6 +151,9 @@ impl Sort {
             SortColumn::Name => left.search_name.cmp(&right.search_name),
             SortColumn::Pid => left.pid.cmp(&right.pid),
             SortColumn::Memory => left.memory.cmp(&right.memory),
+            SortColumn::ParentPid => left.parent_pid.cmp(&right.parent_pid),
+            // Older ages appeared earlier.
+            SortColumn::Started => right.age_secs.cmp(&left.age_secs),
             SortColumn::Cpu => match (left.cpu, right.cpu) {
                 (Some(left), Some(right)) => left.total_cmp(&right),
                 (None, Some(_)) => return Ordering::Greater,
@@ -130,6 +176,8 @@ struct Dashboard {
     paused: bool,
     snapshot: Option<Arc<Snapshot>>,
     filter: String,
+    service_view: service_view::ServiceView,
+    focus_process_search: bool,
     sort: Sort,
     visible_rows: Vec<usize>,
     rows_dirty: bool,
@@ -151,8 +199,8 @@ impl Dashboard {
     fn show(&mut self, ui: &mut egui::Ui) {
         let search =
             ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
-        if search {
-            self.page = Page::Processes;
+        if search && self.page == Page::Performance {
+            self.open(Page::Processes);
         }
 
         egui::Panel::left("navigation")
@@ -168,10 +216,37 @@ impl Dashboard {
                 self.heading(ui);
                 ui.add_space(10.0);
                 match self.page {
-                    Page::Processes => self.processes(ui, search),
+                    Page::Processes | Page::Details => {
+                        let focus_search = std::mem::take(&mut self.focus_process_search) || search;
+                        self.processes(ui, focus_search);
+                    }
                     Page::Performance => self.performance(ui),
+                    Page::Services => {
+                        if let Some(pid) =
+                            self.service_view.show(ui, self.snapshot.as_deref(), search)
+                        {
+                            self.filter = format!("pid:{pid}");
+                            self.open(Page::Details);
+                            self.rows_dirty = true;
+                            self.focus_process_search = true;
+                            ui.ctx().request_repaint();
+                        }
+                    }
                 }
             });
+    }
+
+    fn open(&mut self, page: Page) {
+        self.page = page;
+        if page == Page::Processes
+            && matches!(
+                self.sort.column,
+                SortColumn::ParentPid | SortColumn::Started
+            )
+        {
+            self.sort = Sort::default();
+            self.rows_dirty = true;
+        }
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -190,15 +265,17 @@ impl Dashboard {
         );
         ui.add_space(28.0);
 
-        for (page, label) in [
-            (Page::Processes, "Processes"),
-            (Page::Performance, "Performance"),
+        for page in [
+            Page::Processes,
+            Page::Performance,
+            Page::Details,
+            Page::Services,
         ] {
-            let button = egui::Button::selectable(self.page == page, label)
+            let button = egui::Button::selectable(self.page == page, page.title())
                 .frame(true)
                 .min_size(egui::vec2(ui.available_width(), 37.0));
             if ui.add(button).clicked() {
-                self.page = page;
+                self.open(page);
             }
         }
 
@@ -213,11 +290,7 @@ impl Dashboard {
 
     fn heading(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let title = match self.page {
-                Page::Processes => "Processes",
-                Page::Performance => "Performance",
-            };
-            ui.heading(RichText::new(title).size(28.0).strong());
+            ui.heading(RichText::new(self.page.title()).size(28.0).strong());
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let button = if self.paused {
@@ -251,6 +324,26 @@ impl Dashboard {
     }
 
     fn processes(&mut self, ui: &mut egui::Ui, focus_search: bool) {
+        if self.page == Page::Processes {
+            self.process_metrics(ui);
+            ui.add_space(10.0);
+        }
+
+        card().show(ui, |ui| {
+            if search_field(
+                ui,
+                "Search processes",
+                "Name or PID",
+                &mut self.filter,
+                focus_search,
+            ) {
+                self.rows_dirty = true;
+            }
+            self.process_table(ui);
+        });
+    }
+
+    fn process_metrics(&self, ui: &mut egui::Ui) {
         let reading = self.reading();
         let process_count = self
             .snapshot
@@ -276,29 +369,6 @@ impl Dashboard {
                 INK,
             );
         });
-        ui.add_space(10.0);
-
-        card().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let label = ui.label("Search processes");
-                let search = ui
-                    .add(
-                        egui::TextEdit::singleline(&mut self.filter)
-                            .hint_text("Name or PID")
-                            .background_color(CANVAS)
-                            .desired_width(250.0)
-                            .min_size(egui::vec2(0.0, 24.0)),
-                    )
-                    .labelled_by(label.id);
-                if focus_search {
-                    search.request_focus();
-                }
-                if search.changed() {
-                    self.rows_dirty = true;
-                }
-            });
-            self.process_table(ui);
-        });
     }
 
     fn process_table(&mut self, ui: &mut egui::Ui) {
@@ -315,6 +385,9 @@ impl Dashboard {
             self.visible_rows.clear();
             let filter = self.filter.trim().to_lowercase();
             let pid_filter = filter.parse::<u32>().ok();
+            let exact_pid = filter
+                .strip_prefix("pid:")
+                .and_then(|pid| pid.parse::<u32>().ok());
             self.visible_rows
                 .extend(
                     snapshot
@@ -322,9 +395,15 @@ impl Dashboard {
                         .iter()
                         .enumerate()
                         .filter_map(|(index, process)| {
-                            (process.search_name.contains(&filter)
-                                || pid_filter == Some(process.pid))
-                            .then_some(index)
+                            exact_pid
+                                .map_or_else(
+                                    || {
+                                        process.search_name.contains(&filter)
+                                            || pid_filter == Some(process.pid)
+                                    },
+                                    |pid| process.pid == pid,
+                                )
+                                .then_some(index)
                         }),
                 );
             self.visible_rows.sort_unstable_by(|&left, &right| {
@@ -339,23 +418,40 @@ impl Dashboard {
             return;
         }
 
+        let basic = [
+            SortColumn::Name,
+            SortColumn::Pid,
+            SortColumn::Cpu,
+            SortColumn::Memory,
+        ];
+        let additional = [SortColumn::ParentPid, SortColumn::Started];
+        let columns = basic.iter().copied().chain(additional.into_iter().take(
+            if self.page == Page::Details {
+                additional.len()
+            } else {
+                0
+            },
+        ));
         let mut clicked_sort = None;
-        TableBuilder::new(ui)
+        let details = self.page == Page::Details;
+        let mut table = TableBuilder::new(ui)
             .id_salt("process-table")
             .striped(true)
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
             .column(Column::remainder().clip(true))
-            .column(Column::exact(74.0))
-            .column(Column::exact(90.0))
-            .column(Column::exact(116.0))
+            .column(Column::exact(if details { 64.0 } else { 74.0 }))
+            .column(Column::exact(if details { 72.0 } else { 90.0 }))
+            .column(Column::exact(if details { 100.0 } else { 110.0 }));
+        if details {
+            table = table
+                .column(Column::exact(94.0))
+                .column(Column::exact(89.0));
+        }
+        table
             .header(31.0, |mut header| {
-                for (column, title) in [
-                    (SortColumn::Name, "Name"),
-                    (SortColumn::Pid, "PID"),
-                    (SortColumn::Cpu, "CPU"),
-                    (SortColumn::Memory, "Memory"),
-                ] {
+                for column in columns.clone() {
                     header.col(|ui| {
+                        let title = column.title();
                         let label = if self.sort.column == column {
                             let direction = if self.sort.descending { "desc" } else { "asc" };
                             format!("{title} {direction}")
@@ -371,19 +467,17 @@ impl Dashboard {
             .body(|body| {
                 body.rows(23.0, self.visible_rows.len(), |mut row| {
                     let process = &snapshot.processes[self.visible_rows[row.index()]];
-                    row.col(|ui| {
-                        ui.add(egui::Label::new(&process.name).truncate())
-                            .on_hover_text(&process.name);
-                    });
-                    row.col(|ui| {
-                        ui.monospace(process.pid.to_string());
-                    });
-                    row.col(|ui| {
-                        ui.monospace(percent_label(process.cpu));
-                    });
-                    row.col(|ui| {
-                        ui.monospace(bytes_label(process.memory));
-                    });
+                    for column in columns.clone() {
+                        row.col(|ui| {
+                            let value = column.value(process);
+                            if column == SortColumn::Name {
+                                ui.add(egui::Label::new(value.as_ref()).truncate())
+                                    .on_hover_text(value.as_ref());
+                            } else {
+                                ui.monospace(value);
+                            }
+                        });
+                    }
                 });
             });
 
@@ -437,6 +531,10 @@ impl Dashboard {
                 Reading::memory_percent,
                 memory.as_deref(),
             );
+            if let Some(snapshot) = &self.snapshot {
+                resources::logical_cpus(ui, &snapshot.logical_cpu_usage);
+                resources::devices(ui, &snapshot.devices);
+            }
         });
     }
 
@@ -505,6 +603,46 @@ impl Dashboard {
     }
 }
 
+fn search_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    hint: &str,
+    value: &mut String,
+    focus: bool,
+) -> bool {
+    ui.horizontal(|ui| {
+        let label = ui.label(name);
+        let response = ui
+            .add(
+                egui::TextEdit::singleline(value)
+                    .hint_text(hint)
+                    .background_color(CANVAS)
+                    .desired_width(250.0)
+                    .min_size(egui::vec2(0.0, 24.0)),
+            )
+            .labelled_by(label.id);
+        if focus {
+            response.request_focus();
+        }
+        response.changed()
+    })
+    .inner
+}
+
+fn pid_label(pid: Option<u32>) -> String {
+    pid.map_or_else(|| "—".into(), |pid| pid.to_string())
+}
+
+fn age_label(age: Option<u64>) -> String {
+    match age {
+        Some(seconds) if seconds >= 86_400 => format!("{} d ago", seconds / 86_400),
+        Some(seconds) if seconds >= 3600 => format!("{} h ago", seconds / 3600),
+        Some(seconds) if seconds >= 60 => format!("{} min ago", seconds / 60),
+        Some(seconds) => format!("{seconds} s ago"),
+        None => "—".into(),
+    }
+}
+
 fn card() -> egui::Frame {
     egui::Frame::new()
         .fill(Color32::WHITE)
@@ -555,6 +693,8 @@ mod tests {
                     pid,
                     cpu: Some(cpu),
                     memory: u64::from(pid) * 1024 * 1024,
+                    parent_pid: Some(23),
+                    age_secs: Some(u64::from(pid)),
                 })
                 .collect(),
             history: [Reading {
@@ -564,6 +704,9 @@ mod tests {
                 memory_total: 16 * 1024 * 1024 * 1024,
             }]
             .into(),
+            logical_cpu_usage: vec![Some(cpu)],
+            devices: Vec::new(),
+            services: Arc::new(Ok(Vec::new())),
         })
     }
 
@@ -634,5 +777,36 @@ mod tests {
         harness.run();
         harness.get_by_label("Last 60 seconds");
         harness.get_by_label("17.0%");
+    }
+
+    #[test]
+    fn service_pid_opens_the_matching_process_in_details() {
+        use crate::services::{Service, ServiceState};
+
+        let mut dashboard = Dashboard::default();
+        let mut sample = snapshot(42.0, &[("Alpha.exe", 51, 10.0), ("other51.exe", 80, 31.0)]);
+        Arc::get_mut(&mut sample).unwrap().services = Arc::new(Ok(vec![Service {
+            name: "DemoService".into(),
+            display_name: "Demo background service".into(),
+            state: ServiceState::Running,
+            pid: Some(51),
+        }]));
+        dashboard.receive(sample);
+        let mut harness = Harness::builder()
+            .with_size([760.0, 590.0])
+            .build_ui_state(|ui, dashboard| dashboard.show(ui), dashboard);
+
+        harness
+            .get_by_role_and_label(Role::Button, "Services")
+            .click();
+        harness.run();
+        harness.get_by_label("Running");
+        harness.get_by_role_and_label(Role::Button, "51").click();
+        harness.run();
+        harness.get_by_label("Parent PID");
+        harness.get_by_label("Started");
+        harness.get_by_label("Alpha.exe");
+        assert!(harness.query_by_label("other51.exe").is_none());
+        assert_eq!(harness.state().filter, "pid:51");
     }
 }

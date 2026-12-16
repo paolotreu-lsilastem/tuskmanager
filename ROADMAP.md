@@ -9,7 +9,7 @@ Use `Planned`, `In progress`, `Blocked`, and `Done` for status. Mark an item don
 | ID | Status | Work | Acceptance criteria |
 | --- | --- | --- | --- |
 | TM-001 | Done | Bootstrap the repository and a read-only desktop slice | The app builds, shows a searchable and sortable process list, displays live CPU and physical memory history, and supports pausing and resuming updates. Repository instructions, changelog, and handoff cover the slice and its verification. |
-| TM-002 | Planned | Establish the Windows regression and performance baseline | Extend the automated Windows smoke test with native keyboard use, scaling, and relaunch. Verify the suite with standard and elevated tokens. Record time to first useful view, CPU and memory overhead, sample latency, and test environment. |
+| TM-002 | In progress | Establish the Windows regression and performance baseline | Extend the automated Windows smoke test with native keyboard use, scaling, and relaunch. Verify the suite with standard and elevated tokens. Record time to first useful view, CPU and memory overhead, sample latency, and test environment. |
 | TM-003 | Done | Automate Windows build distribution | CI checks Windows and Linux, audits the lockfile, and packages Windows x64 builds on `main`. A new matching version tag reuses the checks and publishes the package and checksum. The README links to workflow status and downloads. |
 
 ## Windows Task Manager parity
@@ -19,12 +19,12 @@ Review the parity inventory against the Windows 11 builds under test. Record any
 | ID | Status | Work | Acceptance criteria |
 | --- | --- | --- | --- |
 | TM-010 | Planned | Processes | Group applications and background processes. Show available CPU, memory, disk, network, GPU, and power metrics with clear units and unavailable states. Provide supported process actions, navigation to details, and regression coverage for list updates and stable selection. |
-| TM-011 | Planned | Performance | Show system and per-device CPU, memory, storage, network, and GPU metrics and graphs where Windows exposes them. Validate units, refresh rates, and behavior on varying hardware configurations. |
+| TM-011 | In progress | Performance | Show system and per-device CPU, memory, storage, network, and GPU metrics and graphs where Windows exposes them. Validate units, refresh rates, and behavior on varying hardware configurations. |
 | TM-012 | Planned | App history | Show supported historical resource metrics, account scope, and reset behavior. Verify persistence, reset semantics, and handling of unavailable history on supported builds. |
 | TM-013 | Planned | Startup apps | List startup entries with status and impact where available. Verify that enabling and disabling entries preserves the correct item identity and respects Windows permissions. |
 | TM-014 | Planned | Users | List sessions and their processes and metrics. Validate supported session actions with standard and elevated tokens, including denied operations. |
-| TM-015 | Planned | Details | Provide process metadata, configurable columns, and the baseline actions supported by Windows, including process tree termination, priority, affinity, wait-chain analysis, and dump creation. Validate stale process identity, access errors, and sensitive output handling. |
-| TM-016 | Planned | Services | List services and states, link them to processes, and expose supported start, stop, and restart actions. Verify asynchronous state transitions and report standard and elevated access outcomes. |
+| TM-015 | In progress | Details | Provide process metadata, configurable columns, and the baseline actions supported by Windows, including process tree termination, priority, affinity, wait-chain analysis, and dump creation. Validate stale process identity, access errors, and sensitive output handling. |
+| TM-016 | In progress | Services | List services and states, link them to processes, and expose supported start, stop, and restart actions. Verify asynchronous state transitions and report standard and elevated access outcomes. |
 | TM-017 | Planned | Shell and settings | Cover run-new-task, update speed, always-on-top, theme, startup view, and related settings. Validate safe launch semantics, undo for any opt-in replacement integration, and recovery from invalid persisted settings. |
 | TM-018 | Planned | Interaction and accessibility parity | Verify keyboard navigation, shortcuts, accessible names, screen reader behavior, scaling, high contrast, and a responsive layout. Automate the workflows that Windows accessibility APIs can expose. |
 | TM-019 | Planned | Parity release | Complete an evidence-backed workflow matrix across supported Windows configurations, with standard and elevated behavior. Produce documented, reproducible release artifacts from the matching version tag and a security, dependency, accessibility, and regression review. |
