@@ -1,8 +1,15 @@
 # TuskManager
 
+[![Tests and builds](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/ci.yml)
+[![Windows release](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/release.yml/badge.svg)](https://github.com/paolotreu-lsilastem/tuskmanager/actions/workflows/release.yml)
+
 TuskManager is a Rust desktop task manager for Windows 11. The project aims to cover the workflows of Windows Task Manager and then improve responsiveness, stability, and day-to-day usability. The interface has its own visual design and follows familiar processes and performance concepts.
 
 The initial development version, `0.1.0`, introduced a live process list with search and sortable columns, CPU and physical memory charts, and pause and resume controls. Press `Ctrl+F` to focus the process search from either view. Process actions, automatic launch integration, and other Task Manager workflows are tracked in the [roadmap](ROADMAP.md).
+
+## Download
+
+Get the Windows 11 x64 ZIP and its SHA-256 checksum from [GitHub Releases](https://github.com/paolotreu-lsilastem/tuskmanager/releases). Extract the ZIP and open `tuskmanager.exe`. Versions before 1.0 are published as prereleases.
 
 ## Run from source
 

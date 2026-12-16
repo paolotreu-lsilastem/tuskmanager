@@ -10,6 +10,7 @@ Use `Planned`, `In progress`, `Blocked`, and `Done` for status. Mark an item don
 | --- | --- | --- | --- |
 | TM-001 | Done | Bootstrap the repository and a read-only desktop slice | The app builds, shows a searchable and sortable process list, displays live CPU and physical memory history, and supports pausing and resuming updates. Repository instructions, changelog, and handoff cover the slice and its verification. |
 | TM-002 | Planned | Establish the Windows regression and performance baseline | Extend the automated Windows smoke test with native keyboard use, scaling, and relaunch. Verify the suite with standard and elevated tokens. Record time to first useful view, CPU and memory overhead, sample latency, and test environment. |
+| TM-003 | Done | Automate Windows build distribution | CI checks Windows and Linux, audits the lockfile, and packages Windows x64 builds on `main`. A new matching version tag reuses the checks and publishes the package and checksum. The README links to workflow status and downloads. |
 
 ## Windows Task Manager parity
 
