@@ -38,7 +38,13 @@ public static class TuskManagerSmokeWindow {
 }
 '@
 
-function Wait-Element($Root, [string] $Name, [System.Windows.Automation.ControlType] $Type) {
+function Wait-Element(
+    $Root,
+    [string] $Name,
+    [System.Windows.Automation.ControlType] $Type,
+    [switch] $Absent,
+    [switch] $Enabled
+) {
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
     if ($Type) {
@@ -50,15 +56,20 @@ function Wait-Element($Root, [string] $Name, [System.Windows.Automation.ControlT
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($element) { return $element }
+        if ($Absent) {
+            if (-not $element) { return }
+        } elseif ($element -and (-not $Enabled -or $element.Current.IsEnabled)) {
+            return $element
+        }
         Start-Sleep -Milliseconds 100
     } while ($timer.ElapsedMilliseconds -lt 10000)
 
-    throw "Timed out waiting for '$Name' in TuskManager."
+    $expected = if ($Absent) { "'$Name' to disappear" } elseif ($Enabled) { "'$Name' to be enabled" } else { "'$Name'" }
+    throw "Timed out waiting for $expected in TuskManager."
 }
 
 function Activate-Control($Root, [string] $Name, [System.Windows.Automation.ControlType] $Type = [System.Windows.Automation.ControlType]::Button) {
-    $button = Wait-Element $Root $Name $Type
+    $button = Wait-Element $Root $Name $Type -Enabled
     $pattern = $null
     if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $pattern)) {
         $pattern.Invoke()
@@ -207,6 +218,7 @@ $temporary = "$Marker.tmp"
     Activate-Control $Root 'Run'
     $null = Wait-Element $Root 'Windows could not find the executable.'
     Activate-Control $Root 'Cancel'
+    Wait-Element $Root 'Executable' $edit -Absent
     Activate-Control $Root 'Run new task'
 
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())

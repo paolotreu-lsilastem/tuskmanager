@@ -4,6 +4,8 @@ User-facing changes are grouped by development milestone. The package version fo
 
 ## Unreleased
 
+- Add a Windows benchmark for startup, idle CPU and memory, and the time it takes a newly launched process to appear in the UI.
+
 ## 0.2.4 (2026-12-16)
 
 - Add **Run new task** on Windows. Enter a full `.exe` path or a system tool name and supply optional Windows command-line arguments separately.

@@ -37,6 +37,10 @@ If PowerShell treats the WSL checkout's share path as remote under `RemoteSigned
 
 The launch test starts an isolated Windows PowerShell fixture from **Run new task**. It checks a missing executable, cancellation, exact argument passing, the child's administrator status, and the reported PID. The fixture writes its result inside the temporary test directory and exits.
 
+## Measure the Windows performance baseline
+
+Use the [Windows performance benchmark](docs/performance-baseline.md) from an interactive Windows PowerShell session. It records startup, idle CPU and memory, process visibility latency, and the environment. Keep the desktop undisturbed during a run and use the same test settings when comparing builds.
+
 ## Test changes
 
 - Use deterministic fixtures for sorting, filtering, bounded metric history, and other view behavior. Keep fixtures synthetic.

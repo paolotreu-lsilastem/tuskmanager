@@ -1,9 +1,10 @@
 # AI Handoff
 
-## Current milestone
+## Current development cycle
 
-`v0.2.4` adds the Windows Run new task workflow for TM-017. Start with [AGENTS.md](AGENTS.md) and [ROADMAP.md](ROADMAP.md). Use Italian in conversations with the owner and English in repository files and commits.
+`0.2.5` adds the standard-token Windows performance baseline for TM-002. The latest tagged milestone, `v0.2.4`, adds Run new task for TM-017. Start with [AGENTS.md](AGENTS.md) and [ROADMAP.md](ROADMAP.md). Use Italian in conversations with the owner and English in repository files and commits.
 
+- [benchmark-windows.ps1](scripts/benchmark-windows.ps1) times the titled window, live Processes view, idle resource use, and visibility of a temporary fixture PID. It uses isolated profiles and reports per-trial metrics and environment as JSON. [Performance baseline](docs/performance-baseline.md)
 - [Run new task](src/ui/run_task.rs) separates the executable from its optional arguments, shows the launch privilege level, and reports errors or the new PID. [The Win32 boundary](src/task_launch.rs) resolves explicit executable paths and system tool names, calls `CreateProcessW` on a worker with the current token and handle inheritance disabled, and closes both returned handles. The dialog clears launch inputs on success or cancel.
 - [src/preferences.rs](src/preferences.rs) stores appearance, update speed, startup view, always-on-top, and Details column visibility in bounded per-user JSON. Writes synchronize a temporary file before atomic replacement. Missing or invalid settings use defaults. An absolute `TUSKMANAGER_CONFIG_DIR` selects an isolated profile.
 - [Settings](src/ui/settings.rs) applies Light, Dark, or Follow system immediately and restores all defaults on request. Older profiles use Follow system, with a light fallback when egui receives no platform preference. [The theme module](src/ui/theme.rs) configures egui's two palettes and supplies accents for live status, metrics, and charts.
@@ -14,14 +15,15 @@
 ## Verification
 
 - WSL2 Rust 1.95 passed `cargo +1.95.0 fmt --all -- --check`, `cargo +1.95.0 clippy --locked --all-targets -- -D warnings`, and `cargo +1.95.0 test --locked` (17 tests).
-- Windows 11 build 26300 x64 MSVC Rust 1.99 passed `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (23 tests), and `cargo build --locked --release`. The new regressions cover path validation, resolution in the system directory, argument quoting and command-line limits, and error mapping.
-- [The native smoke test](scripts/smoke-windows.ps1), run with `.\scripts\smoke-windows.ps1 -Executable .\target\release\tuskmanager.exe`, passed with a standard token and an isolated profile. It verified a nonexistent executable, cancel and reopen, arguments containing spaces and literal special characters, matching administrator status between the fixture and the runner, and the reported PID. Native keyboard editing and resizing at 144 DPI passed. Repeating the suite under an elevated token remains part of TM-002.
-- `cargo audit` passed with the three pre-existing unmaintained Linux accessibility dependency warnings for `zbus_names`, `zvariant`, and `zvariant_derive`. The lockfile changes only the application version, and `Cargo.toml` enables additional API features of the existing `windows-sys` dependency.
+- Windows 11 build 26300.10251 x64 MSVC Rust 1.99 passed `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (23 tests), and `cargo build --locked --release`.
+- `.\scripts\benchmark-windows.ps1 -Executable .\target\release\tuskmanager.exe -Iterations 5 -IdleSeconds 15` recorded five standard-token trials at 144 DPI. The useful view median was 516.4 ms and the process visibility median was 677.4 ms. Median idle CPU was 0.145% of machine capacity and median working set was 192.60 MiB. Foreground status varied across idle samples. The [baseline report](docs/performance-baseline.md#tuskmanager-025-results) records each trial and the measured executable hash.
+- [The native smoke test](scripts/smoke-windows.ps1), run with `.\scripts\smoke-windows.ps1 -Executable .\target\release\tuskmanager.exe`, passed twice with a standard token and isolated profiles. It waits for enabled UI Automation controls and for the canceled launch dialog to close before reopening it. Native keyboard editing, task launch, and resizing at 144 DPI passed in both runs. Repeating the suite under an elevated token remains part of TM-002.
+- `cargo audit` passed with the three pre-existing unmaintained Linux accessibility dependency warnings for `zbus_names`, `zvariant`, and `zvariant_derive`. The lockfile changes only the application version.
 - The `v0.2.2` [CI](https://github.com/paolotreu-lsilastem/tuskmanager/actions/runs/49800873320) and [release workflow](https://github.com/paolotreu-lsilastem/tuskmanager/actions/runs/49800879877) passed. The published Windows x64 ZIP was downloaded and verified with `sha256sum --check`. The `v0.2.4` milestone was prepared locally.
 
 ## Resume from here
 
-Continue `TM-002` with elevated-token desktop coverage and a repeatable comparison against Windows Task Manager. `TM-011` still needs hardware and GPU coverage. Further parity work includes more process metadata (`TM-015`), permission-checked service actions (`TM-016`), and file browsing and an explicit elevation choice for Run new task (`TM-017`).
+Continue `TM-002` with an elevated-token desktop run and a comparable Windows Task Manager readiness and process-row probe. From the standard Windows shell on build 26300.10251, Task Manager launched a different window-owning process and exposed panes with no process rows through UI Automation. `TM-011` still needs hardware and GPU coverage. Further parity work includes more process metadata (`TM-015`), permission-checked service actions (`TM-016`), and file browsing and an explicit elevation choice for Run new task (`TM-017`).
 
 Working-set memory and time-based CPU usage can differ from Task Manager. Some restricted process metrics may be reported as zero by sysinfo. An SCM service PID supports read-only investigation. Any future mutation must verify the live process identity and hold a handle with the required access.
 

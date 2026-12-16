@@ -35,6 +35,7 @@ The app starts with the privileges of the launching user. Windows can limit what
 - [Roadmap](ROADMAP.md) lists the parity baseline, acceptance criteria, and later work.
 - [Changelog](CHANGELOG.md) records changes grouped by tagged milestone.
 - [Architecture](docs/architecture.md) describes the collector, desktop UI, and planned Windows privilege boundaries.
+- [Windows performance baseline](docs/performance-baseline.md) records repeatable startup, idle resource use, and process visibility measurements.
 - [Contributing](CONTRIBUTING.md) covers development, tests, and commits.
 - [AI handoff](AI_HANDOFF.md) and [agent instructions](AGENTS.md) support continuity across AI sessions and models.
 - [Security policy](SECURITY.md) explains how to report a vulnerability.

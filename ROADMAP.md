@@ -12,6 +12,8 @@ Use `Planned`, `In progress`, `Blocked`, and `Done` for status. Mark an item don
 | TM-002 | In progress | Establish the Windows regression and performance baseline | Extend the automated Windows smoke test with native keyboard use, scaling, and relaunch. Verify the suite with standard and elevated tokens. Record time to first useful view, CPU and memory overhead, sample latency, and test environment. |
 | TM-003 | Done | Automate Windows build distribution | CI checks Windows and Linux, audits the lockfile, and packages Windows x64 builds on `main`. A new matching version tag reuses the checks and publishes the package and checksum. The README links to workflow status and downloads. |
 
+TM-002 now includes a repeatable [standard-token TuskManager baseline](docs/performance-baseline.md). Elevated-token measurements and the comparison with Windows Task Manager remain open.
+
 ## Windows Task Manager parity
 
 Review the parity inventory against the Windows 11 builds under test. Record any OS- or hardware-dependent actions, visible states, and permission requirements before accepting each item. Microsoft's overview provides the starting inventory. [Windows Task Manager features](https://support.microsoft.com/en-us/accessibility/windows/use-a-screen-reader-to-navigate-windows-support-tools)
