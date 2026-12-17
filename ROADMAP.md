@@ -35,6 +35,8 @@ TM-017 covers persisted update speed, startup view, always-on-top, appearance, a
 
 ### TM-017 Task Manager replacement and restore
 
+Installer, replacement, and restore development is paused while Windows diagnostic features advance.
+
 - Add **Replace Windows Task Manager** and **Restore Windows Task Manager** in Settings. Show the current integration state, explain that the change applies to the whole PC, and request administrator privileges only for enabling or restoring it.
 - With replacement active, `Ctrl+Shift+Esc` opens TuskManager even when it is closed. After restoration, the same shortcut opens Windows Task Manager. Verify both transitions on Windows 11 with standard-user and administrator sessions. Windows owns the shortcut, and Microsoft documents the same behavior for the optional Sysinternals Process Explorer replacement. [Windows keyboard shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows), [Microsoft Press on Process Explorer](https://download.microsoft.com/download/7/3/8/7381E0E8-CE72-4366-9849-13B2BAFBBA3C/Microsoft_Press_ebook_Windows_10_Tools_8.5x11.pdf#page=108)
 - Require an installed executable at a stable path protected from writes by standard users. Preserve an existing third-party configuration and report conflicts. Keep a recovery entry point outside the app so restoration works when TuskManager cannot start. Verify failed activation, canceled elevation, repeated operations, upgrade, and uninstall in an isolated Windows environment.
@@ -46,6 +48,17 @@ TM-017 covers persisted update speed, startup view, always-on-top, appearance, a
 | TM-020 | Planned | Improve startup, sampling, and responsiveness | Compare native Task Manager and TuskManager on the same machine and workloads. Publish repeatable measurements with variance for startup, idle overhead, update cost, and interaction latency. Turn representative metrics into regression checks once thresholds are established. |
 | TM-021 | Planned | Improve investigation workflows | Use evidence from common task-manager workflows to improve filtering, navigation, and readability while preserving keyboard and screen reader access. |
 | TM-022 | Planned | Harden long-running usage | Verify sustained sampling, window and device changes, and sleep and resume. Measure resource growth and add regression coverage where failures can be reproduced. |
+
+## Windows diagnostics expansion
+
+Start with read-only local workflows that add practical diagnostic depth. The [expansion study](docs/internals-expansion.md) records the available APIs, observed coverage, and proposed order.
+
+| ID | Status | Work | Acceptance criteria |
+| --- | --- | --- | --- |
+| TM-023 | Planned | Find file in use | Select a local file, list consumers reported by Windows, and link verified process identities to Details. Distinguish an empty result from an unavailable query. Verify a file held and released by a disposable fixture. |
+| TM-024 | Planned | Process Inspector | List and filter a selected process's loaded modules. Show its handle count where Windows grants query access. Verify lifetime and access errors, same-architecture and WOW64 behavior, and responsiveness under refresh. |
+| TM-025 | Planned | Windows and desktops | List inspectable top-level windows and link their owner to Details. Validate window lifetime, titles, and accessible desktop context. Verify Win32 and Task View desktop coverage individually before exposing it. |
+| TM-026 | Planned | Broader handle and module search | Establish whether named-handle inspection has a stable, read-only provider and useful coverage. Evaluate bounded search across processes for loaded modules. Document permissions, incomplete results, and resource overhead before committing to a provider. |
 
 ## Future releases
 
